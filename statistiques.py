@@ -170,7 +170,7 @@ ILLUSTRATIONS = [
 ZONES_SANS_GROUPE = {"Puissance"}          # onglets qui ne portent pas sur les données chargées : pas de rappel du groupe
 ILLUSTRATION_ONGLET = {"Descriptif": "stat_descriptive", "Normalité": "loi_normale", "Test t": "test_t_1", "Test Z": "test_z", "Khi²": "khi2",
                        "Identification de loi": "interpreter_distribution", "Graphiques": "boite_moustaches",
-                       "ANOVA": "tests_hypotheses", "ANOVA 2 facteurs": "tests_hypotheses", "ANOVA multi-facteurs": "tests_hypotheses", "Puissance": "risques_alpha_beta", "R&R": "msa",
+                       "ANOVA": "tests_hypotheses", "ANOVA 2 facteurs": "tests_hypotheses", "ANOVA multi-facteurs": "tests_hypotheses", "Puissance": "risques_alpha_beta", "Gage R&R": "msa",
                        "Cartes de contrôle": "carte_controle", "Cartes d'attributs": "carte_controle", "Données": "types_donnees", "Rapport": "demarche_6sigma"}
 
 
@@ -702,6 +702,37 @@ def fmt_nombre(v, chiffres=5):
     return str(v)
 
 
+LIBELLES_PARAMETRES = {"colonne": "Variable", "colonnes": "Variables", "x": "Variable X", "y": "Variable Y", "a": "Évaluation 1", "b": "Évaluation 2",
+                       "mesure": "Mesures", "valeur": "Mesures", "piece": "Pièces", "operateur": "Opérateurs", "operateurs": "Opérateurs",
+                       "groupe": "Groupes", "reference": "Référence", "evaluateurs": "Évaluateurs", "acceptations": "Acceptations",
+                       "essais": "Essais", "ordre": "Ordre", "phase": "Phases", "facteurs": "Facteurs", "facteur": "Facteur",
+                       "reponse": "Réponse", "echantillon": "Échantillons", "essai": "Essais", "effectifs": "Effectifs", "comptages": "Comptages"}
+PARAMETRES_IGNORES = {"groupes", "groupe_nom", "mode", "loi", "lois", "alternative", "tests", "type", "format", "echelle", "alpha_test"}
+
+
+def variables_utilisees(donnees, commande, params):
+    """Colonnes de données utilisées par une analyse : liste de [libellé, « nom1, nom2 »] (affichée dans le rapport PDF)."""
+    if commande == "generer" or donnees is None:
+        return []
+    noms = set(donnees.noms)
+    res = []
+    for cle, val in params.items():
+        if cle in PARAMETRES_IGNORES:
+            continue
+        if isinstance(val, str) and val in noms:
+            liste = [val]
+        elif isinstance(val, (list, tuple)) and val and all(isinstance(v, str) and v in noms for v in val):
+            liste = list(val)
+        else:
+            continue
+        res.append([LIBELLES_PARAMETRES.get(cle, cle.replace("_", " ").capitalize()), ", ".join(liste)])
+    if not res and not params.get("colonnes") and commande in ("descriptif", "normalite"):
+        numeriques = donnees.noms_num
+        if numeriques:
+            res.append(["Variables", ", ".join(numeriques)])
+    return res
+
+
 LIBELLES = {"Serie": "Série", "Mediane": "Médiane", "Ecart_type": "Écart-type", "Ecart": "Écart", "P_Shapiro_Wilk": "p Shapiro-Wilk",
             "Sigma_global": "σ global", "Sigma_intra_fourni": "σ intra fourni", "Borne_inf": "Borne inf.", "Borne_sup": "Borne sup.",
             "p_value": "p-value", "p_ajustee": "p ajustée", "Somme_carres": "Somme des carrés", "Carre_moyen": "Carré moyen",
@@ -774,6 +805,7 @@ class Resultat:
         self.figures = [self.dossier / str(f) for f in _liste(brut.get("figures"))
                         if Path(str(f)).name == str(f) and (self.dossier / str(f)).is_file()]
         self.tables = {}
+        self.variables = [(str(v[0]), str(v[1])) for v in _liste(brut.get("variables")) if isinstance(v, (list, tuple)) and len(v) == 2]
         self.libres = {str(x) for x in _liste(brut.get("tables_libres"))}   # tableaux dont les en-têtes sont des données (à ne pas « traduire »)
         tabs = brut.get("tables")
         if isinstance(tabs, dict):
@@ -817,6 +849,10 @@ class Resultat:
             blocs.append("\n".join(lignes))
         return "\n\n".join(blocs)
 
+    def variables_texte(self):
+        """Noms des variables analysées, sur une ligne (journal du rapport)."""
+        return " · ".join(v for _lib, v in self.variables)
+
     def pour_rapport(self):
         """Contenu mis en forme pour le rapport PDF (tableaux déjà formatés)."""
         tables = []
@@ -824,7 +860,7 @@ class Resultat:
             tables.append((libelle(nom), [str(c) if nom in self.libres else libelle(c) for c in cols],
                            [[fmt_cellule(c, v) for c, v in zip(cols, r)] for r in rows]))
         return {"titre": self.titre, "conclusion": self.conclusion, "lignes": list(self.lignes), "tables": tables,
-                "figures": [str(f) for f in self.figures], "remarques": list(self.avertissements)}
+                "figures": [str(f) for f in self.figures], "remarques": list(self.avertissements), "variables": list(self.variables)}
 
     def liberer(self):
         shutil.rmtree(self.dossier, ignore_errors=True)
@@ -927,6 +963,12 @@ def executer_r(donnees, commande, params, timeout=180, groupe=None):
         brut = json.loads(sortie.read_text(encoding="utf-8"))
         if not brut.get("ok"):
             raise ErreurStat(str(brut.get("erreur", "Erreur de calcul.")))
+        try:
+            brut["variables"] = variables_utilisees(donnees, commande, params)
+            if groupe and params.get("groupe_nom"):
+                brut["variables"].append(["Analyse par groupe", params["groupe_nom"]])
+        except Exception:
+            brut["variables"] = []
         return Resultat(brut, dossier)
     except Exception:
         shutil.rmtree(dossier, ignore_errors=True)
@@ -958,6 +1000,44 @@ def lire_nombre(texte, nom="valeur"):
     if math.isnan(v) or math.isinf(v):
         raise ErreurStat(f"Valeur numérique invalide pour {nom} : « {texte} ».")
     return v
+
+
+ENTETES_PLAN_RR = ["OrdEssai", "Pièces", "Opérateurs", "Répétitions", "Mesures"]
+
+
+def plan_rr(mode, pieces, operateurs, repetitions, aleatoire=True, graine=None):
+    """Plan d'une étude R&R, prêt à remplir : retourne (en-têtes, lignes) ; la colonne « Mesures » est laissée vide.
+
+    mode : « croisee » (chaque opérateur mesure toutes les pièces : « pieces » = nombre de pièces) ou
+           « emboitee » (chaque pièce n'est mesurée que par un opérateur : « pieces » = nombre de pièces par opérateur).
+    aleatoire : ordre de mesure tiré au hasard (recommandé) ; sinon, opérateur par opérateur, pièce par pièce."""
+    np_ = _entier_borne(pieces, "Nombre de pièces", 2, 500)
+    no = _entier_borne(operateurs, "Nombre d'opérateurs", 2, 50)
+    nr = _entier_borne(repetitions, "Nombre de répétitions", 2, 50)
+    total = np_ * no * nr                     # croisée : pièces × opérateurs × répétitions ; emboîtée : (pièces par opérateur) × opérateurs × répétitions
+    if total > MAX_LIGNES:
+        raise ErreurStat(f"Le plan compterait {total} mesures : réduire le nombre de pièces, d'opérateurs ou de répétitions.")
+    largeur = len(str(np_ * no if mode == "emboitee" else np_))
+    lignes = []
+    for o in range(no):
+        if mode == "emboitee":
+            numeros = range(o * np_ + 1, (o + 1) * np_ + 1)
+        else:
+            numeros = range(1, np_ + 1)
+        for p in numeros:
+            for r in range(1, nr + 1):
+                lignes.append([f"P{p:0{largeur}d}", f"Op{o + 1}", r])
+    if aleatoire:
+        _generateur(graine).shuffle(lignes)
+    return ENTETES_PLAN_RR, [[i + 1] + l + [""] for i, l in enumerate(lignes)]
+
+
+def ecrire_plan_rr(chemin, entetes, lignes):
+    """Écrit le plan en CSV (séparateur point-virgule, UTF-8 avec BOM : s'ouvre correctement dans Excel et dans Statistiques)."""
+    with open(chemin, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(entetes)
+        w.writerows(lignes)
 
 
 def lire_alpha(texte):
@@ -1301,7 +1381,7 @@ Dates et groupes :
 • Une colonne dont toutes les valeurs sont des dates (JJ/MM/AAAA, AAAA-MM-JJ, avec ou sans heure hh:mm[:ss] ; les dates d'un fichier xlsx sont reconnues aussi) est de type « date » : 
   elle est affichée « (date) » dans le tableau et traitée comme un repère de temps, non comme un nombre.
 • « Analyser par groupe » (en haut de la fenêtre) : choisir une colonne de groupes (texte, nombre ou date par jour, mois ou année), puis éventuellement « Choisir les groupes… » pour ne garder que certains groupes.
-  Toutes les analyses des onglets (descriptif, normalité, tests, ANOVA, capabilité, cartes, R&R, khi², Kappa en deux colonnes ou avec colonne de référence) sont alors lancées groupe par groupe : 
+  Toutes les analyses des onglets (descriptif, normalité, tests, ANOVA, capabilité, cartes, Gage R&R, khi², Kappa en deux colonnes ou avec colonne de référence) sont alors lancées groupe par groupe : 
   un bloc de résultats, des tableaux et des graphiques par groupe (le nom du groupe est inscrit en haut de chaque graphique).
   Chaque onglet d'analyse rappelle le groupe actif au-dessus des résultats ; « Changer le groupe… » y ouvre le même choix (réglage commun à tous les onglets).
   « — aucun — » ramène à l'analyse de l'ensemble des données. Un groupe où l'analyse est impossible (trop peu de valeurs, par exemple) est signalé et les autres groupes sont traités. 
@@ -1371,7 +1451,7 @@ Analyses :
   des sous-groupes de tailles différentes donnent des limites variables. Limites calculées d'après les données (3 écarts-types), 8 tests de causes spéciales au choix (1 à 4 par défaut),
   écart-type intra-sous-groupe estimé, utilisable dans l'onglet Capabilité.
   Avant / Après : une colonne de phases, ou un numéro de point de rupture, calcule les limites séparément dans chaque phase et les trace en escalier.
-• R&R, conventions de Minitab par défaut (à vérifier dans les résultats, qui les rappellent) :
+• Gage R&R, conventions de Minitab par défaut (à vérifier dans les résultats, qui les rappellent) :
   – croisée : pièces × opérateurs × répétitions, une ligne par mesure, plan équilibré ; méthode ANOVA, interaction retirée si sa p-value dépasse 0,05 (AIAG : 0,25), composantes de variance,
     % contribution, % variation d'étude (L = 6), % tolérance si la tolérance est donnée, nombre de catégories distinctes ; moins de 10 % acceptable, 10 à 30 % acceptable sous conditions, plus de 30 % inacceptable ;
   – emboîtée : chaque pièce n'est mesurée que par un seul opérateur (essai destructif) ; pièces emboîtées dans les opérateurs, plan équilibré (même nombre de pièces par opérateur, même nombre de répétitions) ;
@@ -2504,13 +2584,39 @@ class Application:
         self.journal.append(EntreeJournal(onglet, res))
         self._maj_journal()
 
-    def _maj_journal(self):
+    def _maj_journal(self, selection=None):
+        """Réaffiche le journal. selection : indices à sélectionner (après un déplacement) ; sinon on montre la dernière analyse."""
         arbre = self.arbre_j
         arbre.delete(*arbre.get_children())
         for i, e in enumerate(self.journal):
-            arbre.insert("", "end", iid=str(i), values=("☑" if e.inclus else "☐", e.heure[11:16], e.onglet, e.res.titre))
-        if self.journal:
+            arbre.insert("", "end", iid=str(i), values=("☑" if e.inclus else "☐", e.heure[11:16], e.onglet, e.res.titre, e.res.variables_texte()))
+        if selection:
+            arbre.selection_set([str(i) for i in selection])
+            arbre.see(str(selection[0]))
+        elif self.journal:
             arbre.see(str(len(self.journal) - 1))
+
+    def deplacer_journal(self, sens):
+        """Monte (sens = -1) ou descend (sens = 1) les analyses sélectionnées : l'ordre du journal est celui du rapport PDF."""
+        sel = sorted(int(i) for i in self.arbre_j.selection())
+        if not sel:
+            from tkinter import messagebox
+            messagebox.showinfo(TITRE, "Sélectionner d'abord une ou plusieurs analyses dans la liste.")
+            return
+        n = len(self.journal)
+        if sens < 0:
+            if sel[0] == 0:
+                return
+            for k in sel:
+                self.journal[k - 1], self.journal[k] = self.journal[k], self.journal[k - 1]
+            nouveaux = [k - 1 for k in sel]
+        else:
+            if sel[-1] == n - 1:
+                return
+            for k in reversed(sel):
+                self.journal[k + 1], self.journal[k] = self.journal[k], self.journal[k + 1]
+            nouveaux = [k + 1 for k in sel]
+        self._maj_journal(nouveaux)
 
     def _clic_journal(self, event):
         arbre = self.arbre_j
@@ -2580,12 +2686,13 @@ class Application:
         sy.pack(side="right", fill="y")
         self.txt_rap.pack(side="left", fill="x", expand=True)
 
-        ttk.Label(rap, text="Analyses effectuées (case : inclure ou non dans le rapport ; double-clic : revoir le résultat dans son onglet)").pack(anchor="w", padx=10, pady=(8, 0))
+        ttk.Label(rap, text="Analyses effectuées (case : inclure ou non dans le rapport ; double-clic : revoir le résultat dans son onglet ; "
+                            "▲ ▼ : changer l'ordre des analyses dans le rapport)").pack(anchor="w", padx=10, pady=(8, 0))
         cadre_j = ttk.Frame(rap)
         cadre_j.pack(fill="both", expand=True, padx=8, pady=2)
-        self.arbre_j = ttk.Treeview(cadre_j, columns=("inc", "heure", "onglet", "titre"), show="headings", selectmode="extended", height=8)
+        self.arbre_j = ttk.Treeview(cadre_j, columns=("inc", "heure", "onglet", "titre", "vars"), show="headings", selectmode="extended", height=8)
         for cid, lib, larg, anc in [("inc", "Inclure", 60, "center"), ("heure", "Heure", 60, "center"),
-                                    ("onglet", "Onglet", 110, "w"), ("titre", "Analyse", 600, "w")]:
+                                    ("onglet", "Onglet", 110, "w"), ("titre", "Analyse", 380, "w"), ("vars", "Variables", 260, "w")]:
             self.arbre_j.heading(cid, text=lib)
             self.arbre_j.column(cid, width=larg, anchor=anc, stretch=(cid == "titre"))
         sj = ttk.Scrollbar(cadre_j, orient="vertical", command=self.arbre_j.yview)
@@ -2601,6 +2708,8 @@ class Application:
         ttk.Button(boutons, text="Ne rien inclure", command=lambda: self._inclure_tout(False)).pack(side="left", padx=6)
         ttk.Button(boutons, text="Revoir l'analyse sélectionnée", command=self.afficher_du_journal).pack(side="left", padx=6)
         ttk.Button(boutons, text="Retirer du journal", command=self.retirer_du_journal).pack(side="left", padx=6)
+        ttk.Button(boutons, text="▲ Monter", command=lambda: self.deplacer_journal(-1)).pack(side="left", padx=(14, 3))
+        ttk.Button(boutons, text="▼ Descendre", command=lambda: self.deplacer_journal(1)).pack(side="left", padx=3)
         ttk.Button(boutons, text="Générer le rapport PDF…", command=self.generer_pdf).pack(side="right")
 
     def _meta_rapport(self):
@@ -2779,7 +2888,7 @@ class Application:
         analyses = []
         for k, e in enumerate(inclus, 1):
             a = e.res.pour_rapport()
-            a.update(numero=k, onglet=e.onglet, heure=e.heure[11:16])
+            a.update(numero=k, onglet=e.onglet)
             analyses.append(a)
         self.statut("Création du rapport PDF…")
 
@@ -3507,7 +3616,7 @@ class Application:
     # --- R&R
     def _onglet_rr(self, nb):
         tk, ttk = self.tk, self.ttk
-        f = self._onglet(nb, "R&R")
+        f = self._onglet(nb, "Gage R&R")
         c = ttk.Frame(f)
         c.pack(fill="x", padx=8, pady=8)
         self.v_rrmode = tk.StringVar(value="croisee")
@@ -3545,7 +3654,73 @@ class Application:
                           "R&R croisée et emboîtée : une ligne par mesure, avec les colonnes Pièces, Opérateurs et Mesures ; plan équilibré. En R&R emboîtée, une même pièce ne figure que chez un seul opérateur.",
                   foreground="#555555", justify="left").grid(row=8, column=0, columnspan=4, sticky="w", padx=20, pady=(8, 0))
         ttk.Button(c, text="Calculer", command=self.run_rr).grid(row=9, column=1, sticky="w", pady=8)
+        ttk.Button(c, text="Créer un fichier modèle (CSV)…", command=self.modele_rr).grid(row=9, column=2, columnspan=2, sticky="w", padx=(16, 0), pady=8)
         self.z_rr = self._nouvelle_zone(f, "R&R")
+
+    def modele_rr(self):
+        """Fenêtre de création d'un fichier CSV vide (plan d'étude R&R croisée ou emboîtée) à remplir avec les mesures."""
+        tk, ttk = self.tk, self.ttk
+        from tkinter import messagebox
+        win = tk.Toplevel(self.root)
+        win.title(f"{TITRE} — fichier modèle R&R")
+        win.transient(self.root)
+        win.resizable(False, False)
+        cadre = ttk.Frame(win, padding=12)
+        cadre.pack(fill="both", expand=True)
+        v_mode = tk.StringVar(value="emboitee" if self.v_rrmode.get() == "emboitee" else "croisee")
+        v_p, v_o, v_r = tk.StringVar(value="10"), tk.StringVar(value="3"), tk.StringVar(value="3")
+        v_alea, v_graine = tk.BooleanVar(value=True), tk.StringVar()
+        ttk.Radiobutton(cadre, text="R&R croisée : chaque opérateur mesure toutes les pièces", variable=v_mode, value="croisee").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Radiobutton(cadre, text="R&R emboîtée : chaque pièce n'est mesurée que par un opérateur", variable=v_mode, value="emboitee").grid(row=1, column=0, columnspan=2, sticky="w")
+        lib_p = ttk.Label(cadre, text="")
+        lib_p.grid(row=2, column=0, sticky="e", padx=(0, 6), pady=(10, 3))
+        ttk.Entry(cadre, textvariable=v_p, width=8).grid(row=2, column=1, sticky="w", pady=(10, 3))
+        ttk.Label(cadre, text="Nombre d'opérateurs").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(cadre, textvariable=v_o, width=8).grid(row=3, column=1, sticky="w")
+        ttk.Label(cadre, text="Nombre de répétitions").grid(row=4, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(cadre, textvariable=v_r, width=8).grid(row=4, column=1, sticky="w")
+        ttk.Checkbutton(cadre, text="Ordre de mesure aléatoire (colonne OrdEssai)", variable=v_alea).grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 2))
+        ttk.Label(cadre, text="Valeur d'initialisation (facultatif)").grid(row=6, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(cadre, textvariable=v_graine, width=8).grid(row=6, column=1, sticky="w")
+
+        def maj_libelle(*_):
+            lib_p.configure(text="Nombre de pièces" if v_mode.get() == "croisee" else "Nombre de pièces par opérateur")
+        v_mode.trace_add("write", maj_libelle)
+        maj_libelle()
+        ttk.Label(cadre, justify="left", foreground="#555555", wraplength=460,
+                  text="Le fichier contient une ligne par mesure et les colonnes OrdEssai (ordre de mesure), Pièces, Opérateurs, Répétitions et Mesures "
+                       "(vide, à remplir). Les noms des pièces et des opérateurs peuvent être remplacés dans le fichier. Le fichier rempli s'ouvre dans "
+                       "l'onglet Données ; dans l'onglet Gage R&R, choisir ensuite les colonnes Pièces, Opérateurs et Mesures (la colonne "
+                       "Répétitions sert à l'organisation des mesures : le calcul n'en a pas besoin).").grid(row=7, column=0, columnspan=2, sticky="w", pady=(10, 4))
+
+        def creer():
+            try:
+                entetes, lignes = plan_rr(v_mode.get(), v_p.get(), v_o.get(), v_r.get(), v_alea.get(), v_graine.get())
+            except ErreurStat as e:
+                messagebox.showerror(TITRE, str(e), parent=win)
+                return
+            nom = "Modele_RR_croisee.csv" if v_mode.get() == "croisee" else "Modele_RR_emboitee.csv"
+            chemin = choisir_fichier_ecriture(win, title="Enregistrer le fichier modèle R&R", defaultextension=".csv",
+                                              filetypes=[("CSV", "*.csv")], initialdir=str(Path.home()), initialfile=nom)
+            if not chemin:
+                return
+            try:
+                ecrire_plan_rr(chemin, entetes, lignes)
+            except OSError as e:
+                messagebox.showerror(TITRE, f"Enregistrement impossible : {e}", parent=win)
+                return
+            win.destroy()
+            self.statut(f"Fichier modèle enregistré : {Path(chemin).name} — {len(lignes)} mesure(s) à saisir.")
+            if boite_dialogue(self.root, TITRE, f"Fichier modèle enregistré :\n{chemin}\n\n{len(lignes)} ligne(s) : compléter la colonne « Mesures ».",
+                              ("Ouvrir le fichier", "Fermer"), defaut=1) == 0:
+                try:
+                    ouvrir_fichier(chemin)
+                except Exception:
+                    messagebox.showinfo(TITRE, f"Ouvrir le fichier à la main :\n{chemin}", parent=self.root)
+        b = ttk.Frame(cadre)
+        b.grid(row=8, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        ttk.Button(b, text="Créer le fichier…", command=creer).pack(side="left", padx=4)
+        ttk.Button(b, text="Fermer", command=win.destroy).pack(side="left")
 
     def run_rr(self):
         try:

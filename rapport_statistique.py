@@ -48,6 +48,14 @@ def _chercher(nom):
     return None
 
 
+def _jeu_caracteres(police):
+    """Ensemble des codes de caractères que la police peut afficher (None si inconnu)."""
+    try:
+        return set(police.face.charToGlyph)
+    except Exception:
+        return None
+
+
 def _polices():
     """(normale, grasse, italique, unicode) : noms de polices PDF. DejaVu si présente, sinon polices standard."""
     if "p" in _police_cache:
@@ -57,18 +65,22 @@ def _polices():
     normal, gras = _chercher("DejaVuSans.ttf"), _chercher("DejaVuSans-Bold.ttf")
     if normal:
         ital = _chercher("DejaVuSans-Oblique.ttf") or normal
-        pdfmetrics.registerFont(TTFont("RapSans", normal))
+        police = TTFont("RapSans", normal)
+        pdfmetrics.registerFont(police)
         pdfmetrics.registerFont(TTFont("RapSansB", gras or normal))
         pdfmetrics.registerFont(TTFont("RapSansI", ital))
+        _police_cache["cs"] = _jeu_caracteres(police)
         pdfmetrics.registerFontFamily("RapSans", normal="RapSans", bold="RapSansB", italic="RapSansI", boldItalic="RapSansB")
         res = ("RapSans", "RapSansB", "RapSansI", True)
     elif (_WINFONTS / "arial.ttf").is_file():                      # Windows sans DejaVu : Arial (symboles rares remplacés)
         a = _WINFONTS
-        pdfmetrics.registerFont(TTFont("RapSans", str(a / "arial.ttf")))
+        police = TTFont("RapSans", str(a / "arial.ttf"))
+        pdfmetrics.registerFont(police)
+        _police_cache["cs"] = _jeu_caracteres(police)
         pdfmetrics.registerFont(TTFont("RapSansB", str(a / "arialbd.ttf") if (a / "arialbd.ttf").is_file() else str(a / "arial.ttf")))
         pdfmetrics.registerFont(TTFont("RapSansI", str(a / "ariali.ttf") if (a / "ariali.ttf").is_file() else str(a / "arial.ttf")))
         pdfmetrics.registerFontFamily("RapSans", normal="RapSans", bold="RapSansB", italic="RapSansI", boldItalic="RapSansB")
-        res = ("RapSans", "RapSansB", "RapSansI", False)
+        res = ("RapSans", "RapSansB", "RapSansI", True)
     else:
         res = ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique", False)
     _police_cache["p"] = res
@@ -79,7 +91,11 @@ def _prep(texte):
     """Texte prêt à être écrit dans le PDF (remplace les symboles absents des polices standard)."""
     t = "" if texte is None else str(texte)
     if _polices()[3]:
-        return t
+        cs = _police_cache.get("cs")
+        if not cs:
+            return t
+        # police TrueType : seuls les caractères absents de la police sont remplacés (par leur équivalent simple, sinon « ? »)
+        return "".join(c if (ord(c) in cs or c in "\n\t") else _REMPLACEMENTS.get(c, "?") for c in t)
     for a, b in _REMPLACEMENTS.items():
         t = t.replace(a, b)
     return t.encode("cp1252", "replace").decode("cp1252")
@@ -106,6 +122,7 @@ def _styles():
                                      backColor=colors.HexColor("#eef3fa"), borderPadding=(4, 5, 4, 5), spaceBefore=4, spaceAfter=6),
         "remarque": ParagraphStyle("remarque", fontName=i, fontSize=8.5, leading=11, textColor=colors.HexColor("#8a5a00")),
         "nom_table": ParagraphStyle("nom_table", fontName=g, fontSize=9, leading=12, spaceBefore=6, spaceAfter=2),
+        "variables": ParagraphStyle("variables", fontName=n, fontSize=8.5, leading=11, textColor=colors.HexColor("#1f4e8c"), spaceBefore=1),
         "petit": ParagraphStyle("petit", fontName=n, fontSize=8, leading=10, textColor=colors.HexColor("#666666")),
     }
 
@@ -117,6 +134,11 @@ _NEUTRES = {"", "—", "non calculable"}
 def _colonne_numerique(cellules, j):
     vals = [r[j].strip() for r in cellules[1:] if r[j].strip() not in _NEUTRES]
     return bool(vals) and all(_RE_NOMBRE.match(v) for v in vals)
+
+
+def _variables_texte(variables):
+    """« Pièces : P ; Mesures : Force » à partir d'une liste de couples (libellé, nom(s))."""
+    return " ; ".join(f"{lib} : {val}" for lib, val in variables)
 
 
 def _tableau(entetes, lignes, largeur):
@@ -181,7 +203,7 @@ def generer_pdf(chemin, meta, donnees, analyses, logo=None):
 
     meta     : dict titre, auteur, date, commentaires, pied
     donnees  : dict source, nb_lignes, colonnes [(nom, type, valides, manquantes)], avertissements — ou None
-    analyses : liste de dict numero, onglet, heure, titre, conclusion, lignes, tables [(nom, entetes, lignes)],
+    analyses : liste de dict numero, onglet, variables [(libellé, nom)], titre, conclusion, lignes, tables [(nom, entetes, lignes)],
                figures [chemins PNG], remarques
     """
     ok, msg = verifier()
@@ -243,7 +265,10 @@ def generer_pdf(chemin, meta, donnees, analyses, logo=None):
         cell = st["ligne"]
         rows = [[Paragraph("<b>N°</b>", cell), Paragraph("<b>Analyse</b>", cell), Paragraph("<b>Conclusion</b>", cell)]]
         for a in analyses:
-            rows.append([Paragraph(str(a["numero"]), cell), Paragraph(_x(a["titre"]), cell),
+            texte_a = _x(a["titre"])
+            if a.get("variables"):
+                texte_a += "<br/><font size=7.5 color='#1f4e8c'>" + _x(_variables_texte(a["variables"])) + "</font>"
+            rows.append([Paragraph(str(a["numero"]), cell), Paragraph(texte_a, cell),
                          Paragraph(_x(a.get("conclusion") or "—"), cell)])
         t = Table(rows, colWidths=[1.0 * cm, 5.8 * cm, largeur - 6.8 * cm], repeatRows=1, hAlign="LEFT")
         t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dce6f4")),
@@ -271,7 +296,9 @@ def generer_pdf(chemin, meta, donnees, analyses, logo=None):
         if k == 0:
             el.append(Paragraph("Détail des analyses", st["h1"]))
         el.append(Paragraph(_x(f"{a['numero']}. {a['titre']}"), st["h2"]))
-        el.append(Paragraph(_x(f"Onglet « {a['onglet']} » — calculé à {a['heure']}"), st["petit"]))
+        el.append(Paragraph(_x(f"Onglet « {a['onglet']} »"), st["petit"]))
+        if a.get("variables"):
+            el.append(Paragraph(_x(_variables_texte(a["variables"])), st["variables"]))
         if a.get("conclusion"):
             el.append(Paragraph("<b>Conclusion :</b> " + _x(a["conclusion"]), st["conclusion"]))
         for l in a.get("lignes") or []:
