@@ -33,8 +33,8 @@ resume_serie <- function(x, nom = "Série", alpha = 0.05) {
   data.frame(
     Serie = nom, n = n, Moyenne = mean(x), Mediane = stats::median(x),
     Ecart_type = sdv, Variance = if (n >= 2) stats::var(x) else NA_real_,
-    Minimum = min(x), Q1 = unname(stats::quantile(x, .25)),
-    Q3 = unname(stats::quantile(x, .75)), Maximum = max(x),
+    Minimum = min(x), Q1 = unname(stats::quantile(x, .25, type = 6)),   # méthode (n+1)p, comme Minitab
+    Q3 = unname(stats::quantile(x, .75, type = 6)), Maximum = max(x),
     P_Shapiro_Wilk = p_norm, Interpretation_normalite = interpretation,
     check.names = FALSE, stringsAsFactors = FALSE
   )

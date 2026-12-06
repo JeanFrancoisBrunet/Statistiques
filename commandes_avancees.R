@@ -486,7 +486,7 @@ limites_carte <- function(type, groupes, nn) {
        cl2 = cl2, s2 = s2, ucl2 = ucl2, lcl2 = lcl2, zero_mr = zero_mr)
 }
 
-cmd_carte <- function(d, p) {
+cmd_carte1 <- function(d, p) {
   type <- p$type %||% "auto"
   tests <- suppressWarnings(as.integer(unlist(p$tests))); tests <- tests[!is.na(tests) & tests >= 1 & tests <= 8]
   if (!length(p$tests)) tests <- 1:4
@@ -501,6 +501,9 @@ cmd_carte <- function(d, p) {
   ph_rows <- NULL; ph_pts <- NULL; nom_phase <- NULL
   if (!is.null(p$phase) && nzchar(p$phase)) { nom_phase <- nom_colonne(d, p$phase, "Colonne de phases"); ph_rows <- as.character(d[[nom_phase]]) }
   rupt <- num(p$rupture)
+  # ---- nom de la variable étudiée (rappelé dans le titre de chaque graphique)
+  nom_var <- if (identical(p$format, "long")) nom_colonne(d, p$valeur, "Colonne des mesures") else {
+    cc <- noms_numeriques(d, unlist(p$colonnes)); if (length(cc) <= 3) paste(cc, collapse = ", ") else paste0(cc[1], " … ", cc[length(cc)]) }
   # ---- constitution des sous-groupes
   if (identical(p$format, "long")) {
     vn <- nom_colonne(d, p$valeur, "Colonne des mesures")
@@ -615,14 +618,14 @@ cmd_carte <- function(d, p) {
 
   # ---- figure
   zones <- any(tests %in% 5:8)
-  fig <- lire_png("carte_controle.png", largeur = max(900, min(2000, 22 * k + 500)), hauteur = 760 + if (!is.null(lab_ordre) && !identical(p$format, "long")) 200 else 0)
+  fig <- lire_png(paste0("carte_controle", p$.sfx %||% "", ".png"), largeur = max(900, min(2000, 22 * k + 500)), hauteur = 760 + if (!is.null(lab_ordre) && !identical(p$format, "long")) 200 else 0)
   layout(matrix(1:2, ncol = 1)); par(mar = c(4.5, 4.5, 2.5, 7))
   xl <- if (!is.null(lab_ordre) && !identical(p$format, "long")) nom_ordre else if (type == "imr") "Observation" else "Sous-groupe"
-  trace_carte(nom1, etiq, y1, cl1, lcl1, ucl1, s1, s1_sig, if (type == "imr") "Valeur individuelle" else "Moyenne", zones, xl, ph)
+  trace_carte(paste0(nom1, " — ", nom_var), etiq, y1, cl1, lcl1, ucl1, s1, s1_sig, if (type == "imr") "Valeur individuelle" else "Moyenne", zones, xl, ph)
   par(mar = c(4.5, 4.5, 2.5, 7))
   if (type == "imr") {
-    trace_carte(nom2, etiq[ok2], y2[ok2], cl2[ok2], lcl2[ok2], ucl2[ok2], s2[ok2], lapply(s2_sig, function(v) match(v, which(ok2))), "Étendue mobile", FALSE, xl, if (is.null(ph)) NULL else ph[ok2])
-  } else trace_carte(nom2, etiq, y2, cl2, lcl2, ucl2, s2, s2_sig, if (type == "xbar_r") "Étendue" else "Écart-type", FALSE, xl, ph)
+    trace_carte(paste0(nom2, " — ", nom_var), etiq[ok2], y2[ok2], cl2[ok2], lcl2[ok2], ucl2[ok2], s2[ok2], lapply(s2_sig, function(v) match(v, which(ok2))), "Étendue mobile", FALSE, xl, if (is.null(ph)) NULL else ph[ok2])
+  } else trace_carte(paste0(nom2, " — ", nom_var), etiq, y2, cl2, lcl2, ucl2, s2, s2_sig, if (type == "xbar_r") "Étendue" else "Écart-type", FALSE, xl, ph)
   invisible(dev.off())
 
   taille <- if (type == "imr") "valeurs individuelles" else if (variable) sprintf("%d à %d valeurs par sous-groupe (limites variables)", min(nn), max(nn)) else sprintf("sous-groupes de %d valeurs", nn[1])
@@ -646,8 +649,28 @@ cmd_carte <- function(d, p) {
   names(tabs)[names(tabs) == "Carte_1"] <- paste("Carte :", nom1)
   names(tabs)[names(tabs) == "Carte_2"] <- paste("Carte :", nom2)
   if (!is.null(ph)) titre <- paste0(titre, sprintf(" — %d phases (%s)", length(idx_ph), paste(niv_ph, collapse = " / ")))
+  titre <- paste0(titre, " — ", nom_var)
   list(titre = titre, lignes = lignes[!vapply(lignes, is.null, logical(1))], conclusion = concl,
        tables = tabs, figures = c(fig), avertissements = avert)
+}
+
+# Plusieurs colonnes de mesures (format « une colonne de mesures et une colonne de sous-groupes ») : une carte par colonne, en une seule fois
+cmd_carte <- function(d, p) {
+  vals <- unlist(p$valeur)
+  if (!identical(p$format, "long") || length(vals) <= 1) { if (length(vals) > 1) p$valeur <- vals[1]; return(cmd_carte1(d, p)) }
+  res <- list(); err <- character(0)
+  for (v in vals) { pv <- p; pv$valeur <- v; pv$.sfx <- paste0("_", match(v, vals))
+    r <- tryCatch(cmd_carte1(d, pv), error = function(e) { err <<- c(err, sprintf("%s : %s", v, conditionMessage(e))); NULL })
+    if (!is.null(r)) res[[v]] <- r }
+  if (!length(res)) stop(paste(err, collapse = "\n"), call. = FALSE)
+  lignes <- character(0); tabs <- list(); figs <- list(); avert <- list(); concl <- character(0)
+  for (v in names(res)) { r <- res[[v]]
+    lignes <- c(lignes, if (length(lignes)) "", paste0("══════ ", v, " ══════"), r$lignes)
+    for (nm in names(r$tables)) tabs[[paste0(v, " — ", nm)]] <- r$tables[[nm]]
+    figs <- c(figs, r$figures); avert <- c(avert, r$avertissements); concl <- c(concl, sprintf("%s : %s", v, r$conclusion)) }
+  if (length(err)) avert <- c(avert, as.list(paste("Carte non produite — ", err)))
+  list(titre = sprintf("Cartes de contrôle — %d variables (%s)", length(res), paste(names(res), collapse = ", ")), lignes = lignes,
+       conclusion = paste(concl, collapse = " "), tables = tabs, figures = figs, avertissements = avert)
 }
 
 # =============================================================================
@@ -685,7 +708,7 @@ cmd_rr1 <- function(d, p) {
   par(mar = c(4.5, 4.5, 3, 7))
   dem <- K / 200 * tol
   plot(seq_len(n), x, type = "b", pch = 19, col = "#2a5d9f", xlab = "Observation", ylab = "Mesure",
-       main = "Mesures répétées de l'étalon", ylim = range(c(x, ref - dem, ref + dem)))
+       main = paste0("Mesures répétées de l'étalon — ", cn), cex.main = 0.9, ylim = range(c(x, ref - dem, ref + dem)))
   abline(h = ref, col = "#444444", lwd = 2)
   abline(h = c(ref - dem, ref + dem), col = "#b03030", lty = 2, lwd = 2)
   abline(h = m, col = "#2e8b57", lty = 3, lwd = 2)
@@ -721,7 +744,7 @@ cmd_rr_croisee <- function(d, p) {
   ok <- is.finite(y) & !is.na(pc) & !is.na(oc)
   avert <- list()
   if (sum(!ok) > 0) avert <- c(avert, list(sprintf("%d ligne(s) incomplète(s) écartée(s).", sum(!ok))))
-  dd <- data.frame(P = factor(pc[ok], levels = force_ordre_numerique(unique(pc[ok]))), O = factor(oc[ok], levels = unique(oc[ok])), y = y[ok])
+  dd <- data.frame(P = factor(pc[ok], levels = force_ordre_numerique(unique(pc[ok]))), O = factor(oc[ok], levels = force_ordre_numerique(unique(oc[ok]))), y = y[ok])
   a <- nlevels(dd$P); b <- nlevels(dd$O)
   if (a < 2 || b < 2) stop("Il faut au moins 2 pièces et 2 opérateurs.", call. = FALSE)
   cnt <- table(dd$P, dd$O)
@@ -779,7 +802,7 @@ cmd_rr_croisee <- function(d, p) {
   if (!is.na(tol)) tab_sv$Pct_tolerance <- 100 * L * sd / tol
   tables$`Composantes de la variance` <- tab_vc
   tables$`Variation d'étude` <- tab_sv
-  ndc <- floor(1.41 * sqrt(s2p) / sqrt(s2grr))
+  ndc <- max(1, floor(1.41 * sqrt(s2p) / sqrt(s2grr)))
   if (!is.finite(ndc)) ndc <- NA_integer_
   sv_grr <- pct_sv[1]; c_grr <- pct_c[1]; tol_grr <- if (!is.na(tol)) 100 * L * sd[1] / tol else NA_real_
   jugement <- function(v) if (is.na(v)) NA_character_ else if (v < 10) "acceptable" else if (v <= 30) "acceptable sous conditions" else "inacceptable"
@@ -800,17 +823,17 @@ cmd_rr_croisee <- function(d, p) {
   met <- rbind(`% Contribution` = pct_c[idx], `% Variation d'étude` = pct_sv[idx])
   if (!is.na(tol)) met <- rbind(met, `% Tolérance` = 100 * L * sd[idx] / tol)
   bp <- barplot(met, beside = TRUE, col = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], names.arg = c("R&R totale", "Répétabilité", "Reproductib.", "Pièce à pièce"),
-                main = "Composantes de la variation", ylab = "%", ylim = c(0, max(110, max(met, na.rm = TRUE) * 1.05)), border = "white", cex.names = 0.85)
+                main = paste0("Composantes de la variation — ", mn), cex.main = 0.9, ylab = "%", ylim = c(0, max(110, max(met, na.rm = TRUE) * 1.05)), border = "white", cex.names = 0.85)
   legend("topleft", legend = rownames(met), fill = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], bty = "n", cex = 0.8)
   # mesures par pièce
   xp <- as.integer(dd$P)
-  plot(xp, dd$y, xaxt = "n", pch = 19, col = pcol[as.integer(dd$O)], xlab = "Pièce", ylab = "Mesure", main = "Mesures par pièce", cex = 0.9)
+  plot(xp, dd$y, xaxt = "n", pch = 19, col = pcol[as.integer(dd$O)], xlab = "Pièce", ylab = "Mesure", main = paste0("Mesures par pièce — ", mn), cex.main = 0.9, cex = 0.9)
   axis(1, at = seq_len(a), labels = lp, las = if (a > 12) 2 else 1)
   lines(seq_len(a), as.numeric(tapply(dd$y, dd$P, mean)), col = "#444444", lwd = 2)
   legend("topleft", legend = lo, col = pcol, pch = 19, bty = "n", cex = 0.8, title = "Opérateur")
-  boxplot(y ~ O, data = dd, col = "#cfe0f5", xlab = "Opérateur", ylab = "Mesure", main = "Mesures par opérateur")
+  boxplot(y ~ O, data = dd, col = "#cfe0f5", xlab = "Opérateur", ylab = "Mesure", main = paste0("Mesures par opérateur — ", mn), cex.main = 0.9)
   mp <- tapply(dd$y, list(dd$P, dd$O), mean)
-  matplot(seq_len(a), mp, type = "b", pch = 19, lty = 1, col = pcol, xaxt = "n", xlab = "Pièce", ylab = "Moyenne", main = "Interaction Pièce × Opérateur")
+  matplot(seq_len(a), mp, type = "b", pch = 19, lty = 1, col = pcol, xaxt = "n", xlab = "Pièce", ylab = "Moyenne", main = paste0("Interaction Pièce × Opérateur — ", mn), cex.main = 0.9)
   axis(1, at = seq_len(a), labels = lp, las = if (a > 12) 2 else 1)
   legend("topleft", legend = lo, col = pcol, lty = 1, pch = 19, bty = "n", cex = 0.8, title = "Opérateur")
   invisible(dev.off())
@@ -837,10 +860,31 @@ cmd_rr_croisee <- function(d, p) {
     mtext(sprintf("LC = %s", fmt(cl, 4)), side = 4, at = cl, las = 1, cex = 0.7, line = 0.2, col = "#2e8b57")
     if (lcl > -Inf && lcl != 0) mtext(sprintf("LIC = %s", fmt(lcl, 4)), side = 4, at = lcl, las = 1, cex = 0.7, line = 0.2, col = "#b03030")
   }
-  carte_op(rg, rbar, D3 * rbar, D4 * rbar, "Carte des étendues par opérateur", "Étendue")
+  carte_op(rg, rbar, D3 * rbar, D4 * rbar, paste0("Carte des étendues par opérateur — ", mn), "Étendue")
   par(mar = c(4.5, 4.5, 2.5, 7))
-  carte_op(mg, xbb, xbb - A2 * rbar, xbb + A2 * rbar, "Carte des moyennes par opérateur", "Moyenne")
+  carte_op(mg, xbb, xbb - A2 * rbar, xbb + A2 * rbar, paste0("Carte des moyennes par opérateur — ", mn), "Moyenne")
   axis(1, at = pos, labels = rep(lp, b), las = if (a > 8) 2 else 1, cex.axis = 0.7); mtext("Pièce (par opérateur)", side = 1, line = 3, cex = 0.85)
+  invisible(dev.off())
+
+  # ---- rapport de synthèse comme Minitab (6 graphiques), avec le nom de la variable mesurée
+  fig0 <- lire_png("rr_rapport.png", largeur = 1300, hauteur = 1200)
+  o3 <- par("oma")[3]; par(oma = c(0, 0, o3 + 2.4, 0), mfcol = c(3, 2), mar = c(4, 4.5, 2.5, 6))
+  barplot(met, beside = TRUE, col = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], names.arg = c("R&R totale", "Répétabilité", "Reproductib.", "Pièce à pièce"),
+          main = "Composantes de la variation", ylab = "%", ylim = c(0, max(110, max(met, na.rm = TRUE) * 1.05)), border = "white", cex.names = 0.8)
+  legend("topleft", legend = rownames(met), fill = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], bty = "n", cex = 0.75)
+  carte_op(rg, rbar, D3 * rbar, D4 * rbar, "Carte R en fonction de l'opérateur", "Étendue")
+  axis(1, at = pos, labels = rep(lp, b), las = if (a > 8) 2 else 1, cex.axis = 0.6)
+  carte_op(mg, xbb, xbb - A2 * rbar, xbb + A2 * rbar, "Carte X-barre en fonction de l'opérateur", "Moyenne")
+  axis(1, at = pos, labels = rep(lp, b), las = if (a > 8) 2 else 1, cex.axis = 0.6); mtext("Pièce (par opérateur)", side = 1, line = 2.6, cex = 0.8)
+  par(mar = c(4, 4.5, 2.5, 1))
+  plot(xp, dd$y, xaxt = "n", pch = 19, col = "#888888", xlab = "Pièce", ylab = mn, main = paste0(mn, " en fonction de Pièce"), cex = 0.9, cex.main = 0.95)
+  axis(1, at = seq_len(a), labels = lp, las = if (a > 12) 2 else 1)
+  lines(seq_len(a), as.numeric(tapply(dd$y, dd$P, mean)), col = "#2a5d9f", lwd = 2); points(seq_len(a), as.numeric(tapply(dd$y, dd$P, mean)), pch = 19, col = "#2a5d9f")
+  boxplot(y ~ O, data = dd, col = "#cfe0f5", xlab = "Opérateur", ylab = mn, main = paste0(mn, " en fonction de Opérateur"), cex.main = 0.95)
+  matplot(seq_len(a), mp, type = "b", pch = 19, lty = 1, col = pcol, xaxt = "n", xlab = "Pièce", ylab = "Moyenne", main = "Interaction Pièce × Opérateur", cex.main = 0.95)
+  axis(1, at = seq_len(a), labels = lp, las = if (a > 12) 2 else 1)
+  legend("topleft", legend = lo, col = pcol, lty = 1, pch = 19, bty = "n", cex = 0.75, title = "Opérateur")
+  mtext(sprintf("Rapport de R&R (ANOVA) de l'instrumentation pour %s", mn), side = 3, outer = TRUE, line = o3 + 0.6, font = 2, cex = 1.1)
   invisible(dev.off())
 
   lignes <- c(sprintf("Plan : %d pièces × %d opérateurs × %d répétitions (%d mesures) — modèle %s", a, b, n, nrow(dd), modele),
@@ -854,7 +898,7 @@ cmd_rr_croisee <- function(d, p) {
               sprintf("Nombre de catégories distinctes : %s", if (is.na(ndc)) "non calculable" else as.character(ndc)),
               "", concl)
   list(titre = "R&R croisée (méthode ANOVA)", lignes = lignes, conclusion = concl,
-       tables = tables, figures = c(fig1, fig2), avertissements = avert)
+       tables = tables, figures = c(fig0, fig1, fig2), avertissements = avert)
 }
 
 # =============================================================================
@@ -1071,7 +1115,7 @@ cmd_rr_emboitee <- function(d, p) {
   ok <- is.finite(y) & !is.na(pc) & !is.na(oc)
   avert <- list()
   if (sum(!ok) > 0) avert <- c(avert, list(sprintf("%d ligne(s) incomplète(s) écartée(s).", sum(!ok))))
-  O <- factor(oc[ok], levels = unique(oc[ok]))
+  O <- factor(oc[ok], levels = force_ordre_numerique(unique(oc[ok])))
   cle <- paste(oc[ok], pc[ok], sep = "\r")                               # une pièce = un couple (opérateur, numéro) : l'emboîtement
   ordre_cle <- unique(cle[order(as.integer(O), match(pc[ok], force_ordre_numerique(unique(pc[ok]))))])
   PO <- factor(cle, levels = ordre_cle)
@@ -1115,7 +1159,7 @@ cmd_rr_emboitee <- function(d, p) {
   tab_sv <- data.frame(Source = src, Ecart_type = sd, Variation_etude = L * sd, Pct_variation_etude = pct_sv, stringsAsFactors = FALSE)
   if (!is.na(tol)) tab_sv$Pct_tolerance <- 100 * L * sd / tol
   tables <- list(`ANOVA emboîtée` = tab1, `Composantes de la variance` = tab_vc, `Variation d'étude` = tab_sv)
-  ndc <- floor(1.41 * sqrt(s2p) / sqrt(s2grr)); if (!is.finite(ndc)) ndc <- NA_integer_
+  ndc <- max(1, floor(1.41 * sqrt(s2p) / sqrt(s2grr))); if (!is.finite(ndc)) ndc <- NA_integer_
   sv_grr <- pct_sv[1]; c_grr <- pct_c[1]; tol_grr <- if (!is.na(tol)) 100 * L * sd[1] / tol else NA_real_
   jugement <- function(v) if (is.na(v)) NA_character_ else if (v < 10) "acceptable" else if (v <= 30) "acceptable sous conditions" else "inacceptable"
   concl <- sprintf("R&R totale : %s %% de la variation d'étude (%s), %s %% de la variance%s ; %s catégorie(s) distincte(s)%s.",
@@ -1135,19 +1179,49 @@ cmd_rr_emboitee <- function(d, p) {
   met <- rbind(`% Contribution` = pct_c[idx], `% Variation d'étude` = pct_sv[idx])
   if (!is.na(tol)) met <- rbind(met, `% Tolérance` = 100 * L * sd[idx] / tol)
   barplot(met, beside = TRUE, col = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], names.arg = c("R&R totale", "Répétabilité", "Reproductib.", "Pièce à pièce"),
-          main = "Composantes de la variation", ylab = "%", ylim = c(0, max(110, max(met, na.rm = TRUE) * 1.05)), border = "white", cex.names = 0.85)
+          main = paste0("Composantes de la variation — ", mn), cex.main = 0.9, ylab = "%", ylim = c(0, max(110, max(met, na.rm = TRUE) * 1.05)), border = "white", cex.names = 0.85)
   legend("topleft", legend = rownames(met), fill = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], bty = "n", cex = 0.8)
-  plot(xp, dd$y, xaxt = "n", pch = 19, col = pcol[op], xlab = "Pièce (emboîtée dans l'opérateur)", ylab = "Mesure", main = "Mesures par pièce", cex = 0.9)
+  plot(xp, dd$y, xaxt = "n", pch = 19, col = pcol[op], xlab = "Pièce (emboîtée dans l'opérateur)", ylab = "Mesure", main = paste0("Mesures par pièce — ", mn), cex.main = 0.9, cex = 0.9)
   axis(1, at = seq_len(np), labels = lab_p, las = if (np > 12) 2 else 1, cex.axis = 0.8)
   mpo <- as.numeric(tapply(dd$y, dd$PO, mean)); points(seq_len(np), mpo, pch = 3, col = "#444444", cex = 1.2)
   for (j in seq_len(b - 1)) abline(v = j * a + 0.5, lty = 3, col = "#888888")
   legend("topleft", legend = lo, col = pcol, pch = 19, bty = "n", cex = 0.8, title = "Opérateur")
-  boxplot(y ~ O, data = dd, col = "#cfe0f5", xlab = "Opérateur", ylab = "Mesure", main = "Mesures par opérateur")
+  boxplot(y ~ O, data = dd, col = "#cfe0f5", xlab = "Opérateur", ylab = "Mesure", main = paste0("Mesures par opérateur — ", mn), cex.main = 0.9)
   rg <- as.numeric(tapply(dd$y, dd$PO, function(v) diff(range(v))))
-  plot(seq_len(np), rg, type = "b", pch = 19, col = "#2a5d9f", xaxt = "n", xlab = "Pièce (emboîtée dans l'opérateur)", ylab = "Étendue des répétitions", main = "Répétabilité par pièce")
+  plot(seq_len(np), rg, type = "b", pch = 19, col = "#2a5d9f", xaxt = "n", xlab = "Pièce (emboîtée dans l'opérateur)", ylab = "Étendue des répétitions", main = paste0("Répétabilité par pièce — ", mn), cex.main = 0.9)
   axis(1, at = seq_len(np), labels = lab_p, las = if (np > 12) 2 else 1, cex.axis = 0.8)
   for (j in seq_len(b - 1)) abline(v = j * a + 0.5, lty = 3, col = "#888888")
   abline(h = mean(rg), col = "#2e8b57", lwd = 2)
+  invisible(dev.off())
+
+  # ---- rapport de synthèse comme Minitab (5 graphiques), avec le nom de la variable mesurée
+  mgp <- as.numeric(tapply(dd$y, dd$PO, mean)); rbar <- mean(rg); xbb <- mean(mgp)
+  D4 <- 1 + 3 * cst_d3(n) / cst_d2(n); D3 <- max(0, 1 - 3 * cst_d3(n) / cst_d2(n)); A2 <- 3 / (cst_d2(n) * sqrt(n))
+  carte_emb <- function(v, cl, lcl, ucl, titre, yl) {
+    plot(seq_len(np), v, type = "n", xaxt = "n", xlab = "", ylab = yl, main = titre, cex.main = 0.95,
+         ylim = range(c(v, lcl, ucl), na.rm = TRUE) + c(-1, 1) * 0.05 * diff(range(c(v, lcl, ucl), na.rm = TRUE)))
+    for (j in seq_len(b)) { ix <- (j - 1) * a + seq_len(a); lines(ix, v[ix], col = "#2a5d9f"); points(ix, v[ix], pch = 19, col = "#2a5d9f", cex = 0.8)
+      if (j > 1) abline(v = (j - 1) * a + 0.5, lty = 3, col = "#888888"); mtext(lo[j], side = 3, at = (j - 1) * a + (a + 1) / 2, line = -1.2, cex = 0.8) }
+    abline(h = cl, col = "#2e8b57", lwd = 2); abline(h = c(lcl, ucl), col = "#b03030", lwd = 2)
+    mtext(sprintf("LSC = %s", fmt(ucl, 4)), side = 4, at = ucl, las = 1, cex = 0.7, line = 0.2, col = "#b03030")
+    mtext(sprintf("LC = %s", fmt(cl, 4)), side = 4, at = cl, las = 1, cex = 0.7, line = 0.2, col = "#2e8b57")
+    if (lcl > -Inf && lcl != 0) mtext(sprintf("LIC = %s", fmt(lcl, 4)), side = 4, at = lcl, las = 1, cex = 0.7, line = 0.2, col = "#b03030")
+    axis(1, at = seq_len(np), labels = lab_p, las = if (np > 12) 2 else 1, cex.axis = 0.65)
+  }
+  fig0 <- lire_png("rr_emboitee_rapport.png", largeur = 1300, hauteur = 1200)
+  o3 <- par("oma")[3]; par(oma = c(0, 0, o3 + 2.4, 0), mfcol = c(3, 2), mar = c(4, 4.5, 2.5, 6))
+  barplot(met, beside = TRUE, col = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], names.arg = c("R&R totale", "Répétabilité", "Reproductib.", "Pièce à pièce"),
+          main = "Composantes de la variation", ylab = "%", ylim = c(0, max(110, max(met, na.rm = TRUE) * 1.05)), border = "white", cex.names = 0.8)
+  legend("topleft", legend = rownames(met), fill = c("#2a5d9f", "#e0a030", "#2e8b57")[seq_len(nrow(met))], bty = "n", cex = 0.75)
+  carte_emb(rg, rbar, D3 * rbar, D4 * rbar, "Carte R en fonction de l'opérateur", "Étendue")
+  carte_emb(mgp, xbb, xbb - A2 * rbar, xbb + A2 * rbar, "Carte X-barre en fonction de l'opérateur", "Moyenne"); mtext("Pièce (emboîtée dans l'opérateur)", side = 1, line = 2.6, cex = 0.8)
+  par(mar = c(4, 4.5, 2.5, 1))
+  plot(xp, dd$y, xaxt = "n", pch = 19, col = "#888888", xlab = "Pièce (emboîtée dans l'opérateur)", ylab = mn, main = paste0(mn, " en fonction de Pièce (Opérateur)"), cex = 0.9, cex.main = 0.95)
+  axis(1, at = seq_len(np), labels = lab_p, las = if (np > 12) 2 else 1, cex.axis = 0.65)
+  lines(seq_len(np), mgp, col = "#2a5d9f", lwd = 2); points(seq_len(np), mgp, pch = 19, col = "#2a5d9f")
+  for (j in seq_len(b - 1)) abline(v = j * a + 0.5, lty = 3, col = "#888888")
+  boxplot(y ~ O, data = dd, col = "#cfe0f5", xlab = "Opérateur", ylab = mn, main = paste0(mn, " en fonction de Opérateur"), cex.main = 0.95)
+  mtext(sprintf("Rapport de R&R emboîtée (ANOVA) de l'instrumentation pour %s", mn), side = 3, outer = TRUE, line = o3 + 0.6, font = 2, cex = 1.1)
   invisible(dev.off())
 
   lignes <- c(sprintf("Plan : %d opérateurs × %d pièces par opérateur (soit %d pièces) × %d répétitions (%d mesures) — pièces emboîtées dans les opérateurs", b, a, a * b, n, nrow(dd)),
@@ -1158,7 +1232,7 @@ cmd_rr_emboitee <- function(d, p) {
               sprintf("Répétabilité : %s %% de la variation d'étude — reproductibilité : %s %%", fmt(pct_sv[2], 4), fmt(pct_sv[3], 4)),
               sprintf("Nombre de catégories distinctes : %s", if (is.na(ndc)) "non calculable" else as.character(ndc)),
               "", concl)
-  list(titre = "R&R emboîtée (méthode ANOVA)", lignes = lignes, conclusion = concl, tables = tables, figures = c(fig1), avertissements = avert)
+  list(titre = "R&R emboîtée (méthode ANOVA)", lignes = lignes, conclusion = concl, tables = tables, figures = c(fig0, fig1), avertissements = avert)
 }
 
 # =============================================================================
@@ -1461,19 +1535,69 @@ LOIS_ID <- list(
     cdf = function(x, q) exp(-exp(-(x - q[1]) / q[2])), dens = function(x, q) { z <- (x - q[1]) / q[2]; exp(-z - exp(-z)) / q[2] },
     quant = function(u, q) q[1] - q[2] * log(-log(u)), rng = function(n, q) q[1] - q[2] * log(-log(stats::runif(n)))))
 
+# Lois supplémentaires (comme Minitab) : plus petite valeur extrême, log-logistique, exponentielle à 2 paramètres et lois à 3 paramètres (avec seuil).
+creer_loi3 <- function(lib, base, noms_base) {
+  B <- LOIS_ID[[base]]
+  list(lib = lib, noms = c(noms_base, "seuil"), ok = function(x) length(x) >= 5 && diff(range(x)) > 0,
+    fit = function(x) {
+      mn <- min(x); r <- diff(range(x))
+      pl <- function(t) { y <- x - t; if (!B$ok(y)) return(list(ll = -Inf)); q <- tryCatch(B$fit(y), error = function(e) NULL)
+        if (is.null(q) || any(!is.finite(q))) return(list(ll = -Inf))
+        ll <- sum(log(pmax(B$dens(y, q), 1e-300))); list(ll = if (is.finite(ll)) ll else -Inf, q = q) }
+      d <- r * exp(seq(log(0.0005), log(2), length.out = 120))                  # distance du seuil au minimum
+      L <- vapply(d, function(di) pl(mn - di)$ll, numeric(1))
+      i <- which.max(L); if (!is.finite(L[i])) stop("loi3")
+      lo <- d[min(i + 1, length(d))]; hi <- d[max(i - 1, 1)]
+      o <- stats::optimize(function(di) -pl(mn - di)$ll, c(min(lo, hi), max(lo, hi)), tol = 1e-6 * r)
+      t <- mn - o$minimum; p <- pl(t); if (!is.finite(p$ll)) { t <- mn - d[i]; p <- pl(t) }
+      c(p$q, t) },
+    cdf = function(x, q) B$cdf(x - q[3], q[1:2]), dens = function(x, q) B$dens(x - q[3], q[1:2]),
+    quant = function(u, q) B$quant(u, q[1:2]) + q[3], rng = function(n, q) B$rng(n, q[1:2]) + q[3])
+}
+LOIS_ID$gumbel_min <- list(lib = "Valeur extrême (Gumbel, minimum)", noms = c("position", "échelle"), ok = function(x) TRUE,
+  fit = function(x) { q <- LOIS_ID$gumbel$fit(-x); c(-q[1], q[2]) },
+  cdf = function(x, q) 1 - LOIS_ID$gumbel$cdf(-x, c(-q[1], q[2])), dens = function(x, q) LOIS_ID$gumbel$dens(-x, c(-q[1], q[2])),
+  quant = function(u, q) -LOIS_ID$gumbel$quant(1 - u, c(-q[1], q[2])), rng = function(n, q) -LOIS_ID$gumbel$rng(n, c(-q[1], q[2])))
+LOIS_ID$loglogistique <- list(lib = "Log-logistique", noms = c("position (log)", "échelle (log)"), ok = function(x) all(x > 0),
+  fit = function(x) LOIS_ID$logistique$fit(log(x)),
+  cdf = function(x, q) stats::plogis(log(x), q[1], q[2]), dens = function(x, q) stats::dlogis(log(x), q[1], q[2]) / x,
+  quant = function(u, q) exp(stats::qlogis(u, q[1], q[2])), rng = function(n, q) exp(stats::rlogis(n, q[1], q[2])))
+LOIS_ID$exponentielle2 <- list(iscale = 1, lib = "Exponentielle à 2 paramètres", noms = c("échelle", "seuil"), ok = function(x) length(x) >= 3 && diff(range(x)) > 0,
+  fit = function(x) { n <- length(x); sc <- n * (mean(x) - min(x)) / (n - 1); c(sc, mean(x) - sc) },     # estimation ajustée du biais, comme Minitab
+  cdf = function(x, q) stats::pexp(x - q[2], 1 / q[1]), dens = function(x, q) stats::dexp(x - q[2], 1 / q[1]),
+  quant = function(u, q) stats::qexp(u, 1 / q[1]) + q[2], rng = function(n, q) stats::rexp(n, 1 / q[1]) + q[2])
+LOIS_ID$lognormale3 <- creer_loi3("Log-normale à 3 paramètres", "lognormale", c("moyenne des log", "écart-type des log"))
+LOIS_ID$weibull3 <- creer_loi3("Weibull à 3 paramètres", "weibull", c("forme", "échelle"))
+LOIS_ID$gamma3 <- creer_loi3("Gamma à 3 paramètres", "gamma", c("forme", "échelle"))
+LOIS_ID$loglogistique3 <- creer_loi3("Log-logistique à 3 paramètres", "loglogistique", c("position (log)", "échelle (log)"))
+
 ad_stat <- function(u) {            # statistique d'Anderson-Darling A² à partir des valeurs F(x(i)) triées
   n <- length(u); u <- pmin(pmax(u, 1e-12), 1 - 1e-12); i <- seq_len(n)
   -n - sum((2 * i - 1) * (log(u) + log(1 - rev(u)))) / n
+}
+# p-value du test d'Anderson-Darling pour la loi normale à paramètres estimés (formules de D'Agostino et Stephens, 1986), identiques à Minitab.
+p_ad_normale <- function(A2, n) {
+  a <- A2 * (1 + 0.75 / n + 2.25 / n^2)
+  p <- if (a >= 0.6) exp(1.2937 - 5.709 * a + 0.0186 * a^2)
+       else if (a >= 0.34) exp(0.9177 - 4.279 * a - 1.38 * a^2)
+       else if (a >= 0.2) 1 - exp(-8.318 + 42.796 * a - 59.938 * a^2)
+       else 1 - exp(-13.436 + 101.14 * a - 223.73 * a^2)
+  min(1, max(0, p))
 }
 ajuster_loi <- function(id, x, B, graine) {
   L <- LOIS_ID[[id]]
   if (!L$ok(x)) return(list(id = id, lib = L$lib, ok = FALSE, raison = "données incompatibles avec le domaine de la loi"))
   q <- tryCatch(L$fit(x), error = function(e) NULL)
-  if (is.null(q) || any(!is.finite(q)) || (length(q) > 1 && q[2] <= 0)) return(list(id = id, lib = L$lib, ok = FALSE, raison = "ajustement impossible"))
-  xs <- sort(x); A2 <- ad_stat(L$cdf(xs, q))
+  if (is.null(q) || any(!is.finite(q)) || (length(q) > 1 && q[if (is.null(L$iscale)) 2 else L$iscale] <= 0)) return(list(id = id, lib = L$lib, ok = FALSE, raison = "ajustement impossible"))
+  n_ <- length(x); xs <- sort(x)
+  gauss <- id %in% c("normale", "lognormale")
+  q_ad <- q; if (gauss) q_ad[2] <- q[2] * sqrt(n_ / (n_ - 1))   # comme Minitab : écart-type d'échantillon (n − 1) pour A² de la loi normale
+  A2 <- ad_stat(L$cdf(xs, q_ad))
   ll <- sum(log(pmax(L$dens(x, q), 1e-300)))
   pv <- NA_real_
-  if (B > 0 && is.finite(A2)) {
+  if (gauss && is.finite(A2)) pv <- p_ad_normale(A2, n_)           # p-value analytique (Stephens / D'Agostino), reproductible
+  else if (B > 0 && is.finite(A2)) {
+    if (length(q) >= 3) B <- min(B, 200L)         # lois à 3 paramètres : ajustement du seuil coûteux, simulation limitée à 200 tirages
     old <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
     on.exit(if (!is.null(old)) assign(".Random.seed", old, envir = globalenv()), add = TRUE)
     set.seed(graine)
@@ -1485,7 +1609,7 @@ ajuster_loi <- function(id, x, B, graine) {
     sim <- sim[is.finite(sim)]
     if (length(sim) >= 20) pv <- (1 + sum(sim >= A2)) / (1 + length(sim))
   }
-  list(id = id, lib = L$lib, ok = TRUE, q = q, A2 = A2, ll = ll, aic = 2 * length(q) - 2 * ll, p = pv, noms = L$noms)
+  list(id = id, lib = L$lib, ok = TRUE, q = q, A2 = A2, ll = ll, aic = 2 * length(q) - 2 * ll, p = pv, noms = L$noms, qa = if (id == "normale") q_ad else NULL)
 }
 # Limites de confiance ponctuelles des centiles de la loi ajustée (au niveau 1 − α), comme sur les diagrammes de probabilité de Minitab.
 # Normale et log-normale : formule asymptotique du maximum de vraisemblance ; autres lois : bootstrap paramétrique (B tirages).
@@ -1508,13 +1632,14 @@ bandes_probabilite <- function(id, x, q, pg, B = 250L, graine = 1L) {
   if (is.null(Q) || nrow(Q) < 30) return(NULL)
   list(inf = apply(Q, 2, stats::quantile, probs = ALPHA / 2, names = FALSE), sup = apply(Q, 2, stats::quantile, probs = 1 - ALPHA / 2, names = FALSE))
 }
-fmt_par <- function(r) paste(sprintf("%s = %s", r$noms, fmt(r$q, 5)), collapse = " ; ")
+# Affichage : loi normale avec l'écart-type d'échantillon (n − 1), comme Minitab ; la vraisemblance et l'AIC restent calculés avec le maximum de vraisemblance
+fmt_par <- function(r) paste(sprintf("%s = %s", r$noms, fmt(if (!is.null(r$qa)) r$qa else r$q, 5)), collapse = " ; ")
 
 cmd_identification <- function(d, p) {
   cols <- noms_numeriques(d, unlist(p$colonnes))
   ids <- unlist(p$lois); if (is.null(ids) || !length(ids)) ids <- names(LOIS_ID)
   ids <- intersect(ids, names(LOIS_ID)); if (!length(ids)) stop("Choisir au moins une loi.", call. = FALSE)
-  B <- suppressWarnings(as.integer(num(p$simulations))); if (is.na(B)) B <- 200L; B <- max(0L, min(B, 2000L))
+  B <- suppressWarnings(as.integer(num(p$simulations))); if (is.na(B)) B <- 1000L; B <- max(0L, min(B, 5000L))
   lignes <- c(sprintf("Identification de loi par ajustement (maximum de vraisemblance) et test d'Anderson-Darling ; p-value par simulation (%d tirages).", B),
               "H0 : les données suivent la loi testée. H1 : elles ne la suivent pas.", regle())
   tabs <- list(); figs <- character(0); avert <- list(); concl <- character(0)
@@ -1562,7 +1687,7 @@ cmd_identification <- function(d, p) {
   }
   if (!length(tabs)) stop(if (length(avert)) paste(unlist(avert), collapse = " ") else "Aucune série exploitable.", call. = FALSE)
   list(titre = "Identification de loi", lignes = lignes, conclusion = paste(concl, collapse = " "), tables = tabs, figures = figs,
-       avertissements = c(avert, list("Les paramètres sont estimés à partir des données : la p-value est donc calculée par simulation (bootstrap paramétrique). Un échantillon petit ne distingue pas bien plusieurs lois voisines ; utiliser aussi les diagrammes de probabilité.")))
+       avertissements = c(avert, list("Les paramètres sont estimés à partir des données : la p-value est donc calculée par simulation (bootstrap paramétrique), sauf pour les lois normale et log-normale où elle est analytique. Un échantillon petit ne distingue pas bien plusieurs lois voisines ; utiliser aussi les diagrammes de probabilité.")))
 }
 `%+%` <- function(a, b) paste0(a, b)
 
@@ -1823,11 +1948,12 @@ cmd_carte_attributs <- function(d, p) {
   sig1 <- sig1[order(as.integer(names(sig1)))]
   nsig <- length(unique(unlist(sig1)))
   marque <- function(s, kk) { r <- character(kk); for (t in names(s)) r[s[[t]]] <- ifelse(nzchar(r[s[[t]]]), paste0(r[s[[t]]], ",", t), t); r }
+  nom_v <- if (!is.null(p$defauts) && nzchar(p$defauts)) paste0(" — ", p$defauts) else ""
   nom <- switch(type, p = "Proportion d'unités défectueuses (carte p)", np = "Nombre d'unités défectueuses (carte np)", u = "Défauts par unité (carte u)", c = "Nombre de défauts (carte c)")
   longues <- !is.null(lab) && max(nchar(lab), 0, na.rm = TRUE) > 8
   fig <- lire_png("carte_attributs.png", largeur = max(900, min(2000, 20 * k + 500)), hauteur = 560 + if (longues) 160 else 0)
   par(mar = c(4.5, 4.5, 2.5, 7))
-  trace_carte(nom, etiq, y, cl, lcl, ucl, sg, sig1, switch(type, p = "Proportion", np = "Unités défectueuses", u = "Défauts par unité", c = "Défauts"), any(tests %in% 5:8), if (!is.null(nom_o)) nom_o else "Échantillon", ph)
+  trace_carte(paste0(nom, nom_v), etiq, y, cl, lcl, ucl, sg, sig1, switch(type, p = "Proportion", np = "Unités défectueuses", u = "Défauts par unité", c = "Défauts"), any(tests %in% 5:8), if (!is.null(nom_o)) nom_o else "Échantillon", ph)
   invisible(dev.off())
   lignes <- c(sprintf("Carte %s — %d points%s.", type, k, if (type == "c") ", unités de taille constante" else if (!is.null(en)) sprintf(", effectif variable (colonne « %s »)", en) else sprintf(", effectif constant de %s", fmt(n[1]))))
   if (is.null(ph)) lignes <- c(lignes, sprintf("%s : %s ; LIC = %s ; LSC = %s%s", switch(type, p = "Proportion moyenne", np = "Nombre moyen d'unités défectueuses", u = "Taux moyen", c = "Nombre moyen de défauts"), fmt(cl[1], 6), fmt(lcl[1], 6), fmt(ucl[1], 6), if (length(unique(n)) > 1) " (limites variables, valeurs du premier point)" else ""))
@@ -1982,26 +2108,33 @@ cmd_graphique <- function(d, p) {
   } else if (type == "probabilite") {
     S <- series_graphique(d, p); s <- S$s; id <- if (isTRUE(p$loi %in% names(LOIS_ID))) p$loi else "normale"; L <- LOIS_ID[[id]]; titre <- sprintf("Diagramme de probabilité — %s", L$lib)
     U <- function(pp, q) switch(id, normale = stats::qnorm(pp), lognormale = stats::qnorm(pp), exponentielle = -log(1 - pp), weibull = log(-log(1 - pp)),
-                                logistique = stats::qlogis(pp), gumbel = -log(-log(pp)), gamma = stats::qgamma(pp, shape = q[1]))
-    lg <- id %in% c("lognormale", "weibull")
-    lignes <- c(sprintf("%s. H0 : les données suivent la loi « %s » ; H1 : elles ne la suivent pas. Test d'Anderson-Darling, p-value par simulation.", titre, L$lib), regle())
+                                logistique = stats::qlogis(pp), gumbel = -log(-log(pp)), gumbel_min = log(-log(1 - pp)), loglogistique = stats::qlogis(pp), gamma = stats::qgamma(pp, shape = q[1]))
+    id0 <- id; L0 <- L
+    lignes <- c(sprintf("%s. H0 : les données suivent la loi « %s » ; H1 : elles ne la suivent pas. Test d'Anderson-Darling, p-value %s.", titre, L$lib, if (id %in% c("normale", "lognormale")) "analytique (Stephens / D'Agostino)" else "par simulation"), regle())
     for (j in seq_along(s)[seq_len(min(length(s), 12))]) {
-      x <- s[[j]]; nm <- names(s)[j]
+      x <- s[[j]]; nm <- names(s)[j]; id <- id0; L <- L0
       if (length(x) < 8) { avert <- c(avert, list(sprintf("« %s » : au moins 8 valeurs sont nécessaires.", nm))); next }
-      r <- ajuster_loi(id, x, 300L, 20240601 + length(x) + j)
+      r <- ajuster_loi(id, x, 200L, 20240601 + length(x) + j)
       if (!r$ok) { avert <- c(avert, list(sprintf("« %s » : %s.", nm, r$raison))); next }
+      rq <- r$q; thr <- NULL
+      if (id %in% c("lognormale3", "weibull3", "gamma3", "loglogistique3", "exponentielle2")) {       # lois à seuil : on trace x − seuil avec la loi à 2 paramètres associée
+        thr <- if (id == "exponentielle2") r$q[2] else r$q[3]
+        rq <- if (id == "exponentielle2") r$q[1] else r$q[1:2]
+        id <- if (id == "exponentielle2") "exponentielle" else sub("3$", "", id); L <- LOIS_ID[[id]]; x <- x - thr
+      }
+      lg <- id %in% c("lognormale", "weibull", "loglogistique")
       xs <- sort(x); pp <- (seq_along(xs) - 0.3) / (length(xs) + 0.4)
       f <- lire_png(sprintf("probabilite_%d.png", j), largeur = 800, hauteur = 580); par(mar = c(4.5, 4.5, 3, 1))
-      yy <- U(pp, r$q); g <- seq(min(xs), max(xs), length.out = 200); if (lg) g <- exp(seq(log(min(xs)), log(max(xs)), length.out = 200))
-      yref <- U(pmin(pmax(L$cdf(g, r$q), 1e-9), 1 - 1e-9), r$q)
+      yy <- U(pp, rq); g <- seq(min(xs), max(xs), length.out = 200); if (lg) g <- exp(seq(log(min(xs)), log(max(xs)), length.out = 200))
+      yref <- U(pmin(pmax(L$cdf(g, rq), 1e-9), 1 - 1e-9), rq)
       tick_p <- c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
-      pg <- seq(0.003, 0.997, length.out = 120); bd <- bandes_probabilite(id, x, r$q, pg, graine = 20240601 + j)
-      yl <- range(yy, U(c(0.01, 0.99), r$q)); xl <- range(xs)
-      if (!is.null(bd)) { vis <- U(pg, r$q) >= yl[1] & U(pg, r$q) <= yl[2]; xl <- range(xl, bd$inf[vis], bd$sup[vis], finite = TRUE) }
-      plot(xs, yy, pch = 19, col = "#2a5d9f", cex = 0.9, yaxt = "n", log = if (lg) "x" else "", xlim = xl, ylim = yl, xlab = nm, ylab = "Pourcentage cumulé", main = sprintf("%s — %s", titre, nm))
-      axis(2, at = U(tick_p, r$q), labels = c("1", "5", "10", "25", "50", "75", "90", "95", "99"), las = 1)
-      abline(h = U(tick_p, r$q), col = "#eeeeee"); lines(g, yref, col = "#b03030", lwd = 2)
-      if (!is.null(bd)) { yb <- U(pg, r$q); lines(bd$inf, yb, col = "#b03030", lty = 2, lwd = 1.3); lines(bd$sup, yb, col = "#b03030", lty = 2, lwd = 1.3) }
+      pg <- seq(0.003, 0.997, length.out = 120); bd <- bandes_probabilite(id, x, rq, pg, graine = 20240601 + j)
+      yl <- range(yy, U(c(0.01, 0.99), rq)); xl <- range(xs)
+      if (!is.null(bd)) { vis <- U(pg, rq) >= yl[1] & U(pg, rq) <= yl[2]; xl <- range(xl, bd$inf[vis], bd$sup[vis], finite = TRUE) }
+      plot(xs, yy, pch = 19, col = "#2a5d9f", cex = 0.9, yaxt = "n", log = if (lg) "x" else "", xlim = xl, ylim = yl, xlab = if (is.null(thr)) nm else paste(nm, "− seuil"), ylab = "Pourcentage cumulé", main = sprintf("%s — %s", titre, nm))
+      axis(2, at = U(tick_p, rq), labels = c("1", "5", "10", "25", "50", "75", "90", "95", "99"), las = 1)
+      abline(h = U(tick_p, rq), col = "#eeeeee"); lines(g, yref, col = "#b03030", lwd = 2)
+      if (!is.null(bd)) { yb <- U(pg, rq); lines(bd$inf, yb, col = "#b03030", lty = 2, lwd = 1.3); lines(bd$sup, yb, col = "#b03030", lty = 2, lwd = 1.3) }
       points(xs, yy, pch = 19, col = "#2a5d9f", cex = 0.9)
       legend("bottomright", bty = "n", cex = 0.85, legend = c(sprintf("AD = %s", fmt(r$A2, 4)), sprintf("p-value = %s", fmt_p(r$p)), fmt_par(r),
                                                               if (!is.null(bd)) sprintf("Limites de confiance à %s", conf_txt())))
@@ -2236,25 +2369,80 @@ cmd_kappa_operateurs <- function(d, p) {
   tab_fi <- do.call(rbind, lapply(noms_op, function(o) if (ncol(par_op[[o]]) >= 2) tab_fleiss(o, kappa_fleiss(par_op[[o]])) else NULL))
   tab_fe <- if (length(noms_op) >= 2) tab_fleiss("Tous les opérateurs", kappa_fleiss(E)) else NULL
 
-  # Figure : pourcentages de concordance et intervalles de confiance exacts
-  fig <- lire_png("kappa_operateurs.png", largeur = 1000, hauteur = 520)
-  par(mfrow = c(1, 2), mar = c(6, 4.5, 3, 1), oma = c(1.5, 0, 0, 0))
+  # Figures (une par thème, comme Minitab) : concordance intra-opérateur, opérateur / norme, Kappa, répartition des réponses
   trace_ic <- function(tb, titre) {
     k <- nrow(tb); ok2 <- is.finite(tb$Pct_concordance)
-    plot(NA, xlim = c(0.5, k + 0.5), ylim = c(0, 100), xaxt = "n", xlab = "", ylab = "Concordance (%)", main = titre)
-    axis(1, at = seq_len(k), labels = tb$Operateur, las = 2, cex.axis = 0.85)
+    plot(NA, xlim = c(0.5, k + 0.5), ylim = c(0, 100), xaxt = "n", xlab = "Opérateur", ylab = "Concordance (%)", main = titre, cex.main = 0.95)
+    axis(1, at = seq_len(k), labels = tb$Operateur, las = if (k > 4) 2 else 1, cex.axis = 0.9)
+    grid(nx = NA, ny = NULL, col = "#e5e5e5")
     abline(h = 90, lty = 2, col = "#2e8b57"); abline(h = 70, lty = 3, col = "#b03030")
     if (any(ok2)) {
       arrows(which(ok2), tb$IC_inf[ok2], which(ok2), tb$IC_sup[ok2], angle = 90, code = 3, length = 0.06, lwd = 2, col = "#2a5d9f")
       points(which(ok2), tb$Pct_concordance[ok2], pch = 19, cex = 1.3, col = "#2a5d9f")
+      text(which(ok2), tb$Pct_concordance[ok2], fmt(round(tb$Pct_concordance[ok2], 1)), pos = 4, cex = 0.8, offset = 0.8)
     }
+    mtext("Point : concordance ; barres : IC exact ; pointillés : 90 % et 70 %", side = 1, line = 4.2, cex = 0.75)
   }
-  trace_ic(intra, "Intra-opérateur")
-  tn <- tous_norme; tn$Operateur <- "Tous"
-  trace_ic(rbind(vs, tn), "Opérateur / norme")
-  mtext("Pointillés : 90 % (acceptable) et 70 % (limite basse)", side = 1, outer = TRUE, line = -1.2, cex = 0.8)
+  largeur_op <- max(700, 110 * length(noms_op) + 400)
+  fig_intra <- lire_png("kappa_intra.png", largeur = largeur_op, hauteur = 520)
+  par(mar = c(6, 4.5, 3, 1))
+  trace_ic(intra, sprintf("Concordance intra-opérateur — IC à %s", conf_txt()))
   invisible(dev.off())
+  tn <- tous_norme; tn$Operateur <- "Tous"
+  fig_norme <- lire_png("kappa_norme.png", largeur = largeur_op + 100, hauteur = 520)
+  par(mar = c(6, 4.5, 3, 1))
+  trace_ic(rbind(vs, tn), sprintf("Concordance opérateur / norme — IC à %s", conf_txt()))
+  invisible(dev.off())
+  figs <- list(fig_intra, fig_norme)
+  if (!is.null(entre)) {
+    fig_entre <- lire_png("kappa_entre.png", largeur = 700, hauteur = 520)
+    par(mar = c(6, 4.5, 3, 1))
+    entre$Operateur <- "Entre opérateurs"; tn$Operateur <- "Tous / norme"
+    trace_ic(rbind(entre, tn), sprintf("Concordance entre opérateurs et avec la norme — IC à %s", conf_txt()))
+    invisible(dev.off())
+    figs <- c(figs, list(fig_entre))
+  }
+  kk <- tab_kv[tab_kv$Reponse == "Globale", ]
+  fig_kappa <- lire_png("kappa_valeurs.png", largeur = largeur_op + 100, hauteur = 520)
+  par(mar = c(6, 4.5, 3, 1))
+  kvv <- kk$Kappa; kvv[!is.finite(kvv)] <- 0
+  coul <- ifelse(kvv > .75, "#2e8b57", ifelse(kvv >= .40, "#e0a030", "#b03030"))
+  bp <- barplot(kvv, names.arg = kk$Operateur, ylim = c(min(0, min(kvv)), 1.1), col = coul, ylab = "Kappa de Cohen contre la norme",
+                main = "Kappa de chaque opérateur contre la norme (essais cumulés)", cex.main = 0.95, las = if (nrow(kk) > 4) 2 else 1)
+  abline(h = c(.40, .75), lty = 2, col = "#444444")
+  text(bp, kvv, fmt(kk$Kappa, 3), pos = ifelse(kvv >= 0, 3, 1), cex = 0.9)
+  mtext("Pointillés : repères AIAG (Kappa = 0,40 et 0,75)", side = 1, line = 4.2, cex = 0.8)
+  invisible(dev.off())
+  figs <- c(figs, list(fig_kappa))
+  # répartition des réponses de chaque opérateur selon la modalité de la norme (mauvaises classifications)
+  niv_n <- sort(unique(r0)); niv_r <- sort(unique(as.vector(E)))
+  fig_rep <- lire_png("kappa_repartition.png", largeur = max(800, 150 * length(noms_op) * length(niv_n) / 2 + 400), hauteur = 560)
+  par(mar = c(7, 4.5, 3, 8), xpd = FALSE)
+  M <- do.call(cbind, lapply(niv_n, function(nv) lapply(noms_op, function(o) {
+    r <- as.vector(par_op[[o]][r0 == nv, , drop = FALSE]); 100 * as.numeric(table(factor(r, levels = niv_r))) / max(length(r), 1) })))
+  mat <- do.call(cbind, as.list(M)); noms_col <- as.vector(outer(noms_op, niv_n, function(o, nv) paste0(o, "\n(norme ", nv, ")")))
+  colnames(mat) <- noms_col
+  pal <- unname(couleur_reponse(niv_r))
+  barplot(mat, col = pal, ylab = "Réponses (%)", ylim = c(0, 100), las = 2, cex.names = 0.8,
+          main = "Réponses de chaque opérateur selon la valeur de la norme", cex.main = 0.95)
+  legend("topright", inset = c(-0.16, 0), xpd = TRUE, fill = pal, legend = niv_r, title = "Réponse", cex = 0.85, bty = "n")
+  invisible(dev.off())
+  figs <- c(figs, list(fig_rep))
 
+  # Non-concordance d'évaluation : pour chaque couple (réponse a, norme b), pièces dont tous les essais valent a alors que la norme vaut b ; pièces « mixtes »
+  niv_nc <- sort(unique(r0))
+  tab_nc <- do.call(rbind, lapply(noms_op, function(o) {
+    M <- par_op[[o]]; ident <- tous_egaux(M); rep1 <- M[, 1]
+    ligne <- data.frame(Operateur = o, stringsAsFactors = FALSE)
+    for (b in niv_nc) for (a in setdiff(niv_nc, b)) {
+      nb <- sum(r0 == b); x <- sum(ident & rep1 == a & r0 == b)
+      ligne[[sprintf("# %s / %s", a, b)]] <- x
+      ligne[[sprintf("%% %s / %s", a, b)]] <- if (nb > 0) 100 * x / nb else NA_real_
+    }
+    ligne[["# Mixte"]] <- sum(!ident); ligne[["% Mixte"]] <- 100 * sum(!ident) / N
+    ligne
+  }))
+  names(tab_nc)[1] <- "Opérateur"
   ren <- function(df) {                          # en-têtes prêts à l'affichage (tables_libres)
     cv <- c(Operateur = "Opérateur", Pct_concordance = "Concordance (%)", IC_inf = "IC inf. (%)", IC_sup = "IC sup. (%)", Reponse = "Réponse", p_value = "p-value")
     i <- names(df) %in% names(cv); names(df)[i] <- cv[names(df)[i]]; df
@@ -2263,28 +2451,39 @@ cmd_kappa_operateurs <- function(d, p) {
                  `Évaluation par opérateur (opérateur / norme)` = ren(vs))
   if (!is.null(entre)) tables$`Entre opérateurs` <- ren(entre)
   tables$`Tous les opérateurs et la norme` <- ren(tous_norme)
-  tables$`Kappa de Cohen — opérateurs contre la norme (essais cumulés)` <- ren(tab_kv)
-  if (!is.null(tab_fi) && nrow(tab_fi)) tables$`Kappa de Fleiss — intra-opérateur` <- ren(tab_fi)
-  if (!is.null(tab_fe)) tables$`Kappa de Fleiss — entre opérateurs` <- ren(tab_fe)
+  tables$`Non-concordance d'évaluation (réponse / norme ; Mixte : essais non identiques)` <- tab_nc
+  allege <- function(df) {   # deux modalités : le Kappa par modalité est celui de la ligne globale, on ne garde que celle-ci
+    if (is.null(df) || !nrow(df)) return(df)
+    garde <- vapply(seq_len(nrow(df)), function(i) {
+      if (df$Reponse[i] == "Globale") return(TRUE)
+      g <- df[df$Operateur == df$Operateur[i] & df$Reponse == "Globale", "Kappa"]
+      !(length(g) == 1 && isTRUE(all.equal(df$Kappa[i], g)))
+    }, logical(1))
+    df[garde, , drop = FALSE]
+  }
+  tables$`Kappa de Cohen — opérateurs contre la norme (essais cumulés)` <- ren(allege(tab_kv))
+  if (!is.null(tab_fi) && nrow(tab_fi)) tables$`Kappa de Fleiss — intra-opérateur` <- ren(allege(tab_fi))
+  if (!is.null(tab_fe)) tables$`Kappa de Fleiss — entre opérateurs` <- ren(allege(tab_fe))
   lignes <- c(sprintf("Norme : « %s » — %d pièce(s) évaluée(s) — opérateurs : %s", rn, N,
                       paste0(noms_op, " (", essais, " essai", ifelse(essais > 1, "s", ""), ")", collapse = ", ")),
               sprintf("Intervalles de confiance exacts (loi binomiale) à %s.", conf_txt()),
               "Concordance intra-opérateur : tous les essais d'un opérateur donnent la même réponse pour la pièce.",
               "Opérateur / norme : tous les essais de l'opérateur concordent avec la norme.",
               "Entre opérateurs : tous les essais de tous les opérateurs donnent la même réponse.",
-              "Tous les opérateurs et la norme : tous les essais de tous les opérateurs concordent avec la norme.", "",
+              "Tous les opérateurs et la norme : tous les essais de tous les opérateurs concordent avec la norme.",
+              "Non-concordance « a / b » : tous les essais de l'opérateur donnent a alors que la norme vaut b ; « Mixte » : les essais de l'opérateur ne sont pas identiques.", "",
               sprintf("%s : %s %% de concordance avec la norme (%d pièces sur %d)", vs$Operateur, fmt(round(vs$Pct_concordance, 1)), vs$Concordances, vs$Inspections),
               sprintf("Tous les opérateurs et la norme : %s %% (%d pièces sur %d)", fmt(round(tous_norme$Pct_concordance, 1)), tous_norme$Concordances, tous_norme$Inspections),
               "", KAPPA_REFERENCES)
   avert <- list("Kappa non pondéré ; la valeur dépend de la prévalence des catégories. Pour un système de mesure, AIAG retient généralement une concordance d'au moins 90 % et un Kappa supérieur à 0,75.",
-                "Le Kappa de Fleiss compare les essais entre eux (écart-type sous H0 : Kappa = 0 ; p-value unilatérale) ; le Kappa contre la norme est un Kappa de Cohen sur les essais cumulés de l'opérateur, sans p-value.")
+                "Le Kappa de Fleiss compare les essais entre eux (écart-type sous H0 : Kappa = 0 ; p-value unilatérale) ; le Kappa contre la norme est un Kappa de Cohen sur les essais cumulés de l'opérateur, sans p-value. Avec deux modalités, le Kappa est le même pour chacune : seule la ligne globale est affichée.")
   if (ecartees > 0) avert <- c(avert, list(sprintf("%d pièce(s) écartée(s) : référence absente ou évaluation manquante.", ecartees)))
   if (N < 30) avert <- c(avert, list("Moins de 30 pièces : les intervalles de confiance sont larges, interpréter avec prudence."))
   if (length(unique(essais)) > 1) avert <- c(avert, list("Les opérateurs n'ont pas le même nombre d'essais : les pourcentages ne sont pas strictement comparables."))
   list(titre = sprintf("Évaluation par opérateur et norme — Kappa de Cohen / Fleiss — « %s »", rn), lignes = lignes,
        conclusion = sprintf("Concordance avec la norme : %s ; tous les opérateurs : %s %%.",
                             paste0(vs$Operateur, " ", fmt(round(vs$Pct_concordance, 1)), " %", collapse = ", "), fmt(round(tous_norme$Pct_concordance, 1))),
-       tables = tables, tables_libres = names(tables), figures = c(fig), avertissements = avert)
+       tables = tables, tables_libres = names(tables), figures = unlist(figs), avertissements = avert)
 }
 
 # =============================================================================
@@ -2359,6 +2558,25 @@ cmd_attribut_analytique <- function(d, p) {
          legend = c("Pa observée", sprintf("Pa ajustée (loi %s)", loi), "Limites de tolérance", sprintf("Pa à la limite : %s", fmt(pa_lim, 3))))
   legend("bottomright", bty = "n", cex = 0.85, lty = 1, col = "#2e8b57", legend = sprintf("x50 = %s", fmt(x50, 4)))
   invisible(dev.off())
+  # Second graphique : probabilités d'acceptation observées sur l'échelle de la loi (droite d'ajustement)
+  fig2 <- lire_png("attribut_droite.png", largeur = 900, hauteur = 600)
+  par(mar = c(4.8, 4.8, 3.2, 1))
+  qf <- if (loi == "normale") stats::qnorm else stats::qlogis
+  pp <- k / n; pe <- (k + 0.5) / (n + 1)
+  zobs <- qf(pe)
+  xs2 <- range(c(x, lit, lst, x50), na.rm = TRUE); xs2 <- xs2 + c(-1, 1) * diff(xs2) * 0.08
+  plot(x, zobs, pch = ifelse(part, 19, 1), cex = 1.3, col = ifelse(part, "#2a5d9f", "#999999"), xlim = xs2,
+       ylim = range(c(zobs, a + b * xs2)), xlab = "Valeur de référence",
+       ylab = sprintf("Échelle de la loi %s (score)", loi), main = "Droite d'ajustement de la probabilité d'acceptation", cex.main = 0.95)
+  grid(col = "#e5e5e5")
+  abline(a = a, b = b, lwd = 2, col = "#b03030")
+  abline(v = c(lit, lst), lty = 2, col = "#b03030"); abline(h = 0, lty = 3, col = "#888888")
+  abline(v = x50, col = "#2e8b57")
+  legend("topleft", bty = "n", cex = 0.85, pch = c(19, 1, NA, NA), lty = c(NA, NA, 1, 2), lwd = c(NA, NA, 2, 1),
+         col = c("#2a5d9f", "#999999", "#b03030", "#b03030"),
+         legend = c("Pièces à acceptation partielle", "Pièces à 0 % ou 100 % (correction ½)", "Droite ajustée (maximum de vraisemblance)", "Limites de tolérance"))
+  mtext(sprintf("x50 = %s ; σ = %s", fmt(x50, 4), fmt(sigma, 4)), side = 1, line = 3.6, cex = 0.8)
+  invisible(dev.off())
   lignes <- c("H0 : le biais est nul (la valeur de référence acceptée une fois sur deux est la limite de tolérance) ; H1 : le biais est non nul.",
               regle(),
               sprintf("Modèle : probabilité d'acceptation ajustée par régression binomiale (loi %s, maximum de vraisemblance) sur %d pièces, %d essais chacune.", loi, length(x), as.integer(n)),
@@ -2379,7 +2597,7 @@ cmd_attribut_analytique <- function(d, p) {
   if (is.finite(p_dev) && p_dev < ALPHA) avert <- c(avert, list("La déviance indique un ajustement insuffisant : la loi choisie ne décrit peut-être pas bien les données (essayer la loi logistique)."))
   list(titre = "Instrumentation d'attribut — méthode analytique", lignes = lignes,
        conclusion = sprintf("Biais = %s (p-value %s) ; répétabilité σ = %s ; Pa à la limite %s = %s.", fmt(biais, 4), fmt_p(pb), fmt(sigma, 4), cote, fmt(pa_lim, 3)),
-       tables = list(Indicateurs = ind, `Données et ajustement` = obs), tables_libres = "Données et ajustement", figures = c(fig), avertissements = avert)
+       tables = list(Indicateurs = ind, `Données et ajustement` = obs), tables_libres = "Données et ajustement", figures = c(fig, fig2), avertissements = avert)
 }
 
 # =============================================================================
@@ -2425,6 +2643,7 @@ cmd_equivalence <- function(d, p) {
       type <- "deux échantillons (variances supposées égales)"
     } else {
       se <- sqrt(v1 / n1 + v2 / n2); ddl <- (v1 / n1 + v2 / n2)^2 / ((v1 / n1)^2 / (n1 - 1) + (v2 / n2)^2 / (n2 - 1))
+      ddl <- floor(ddl)  # Minitab tronque les degrés de liberté de Welch à l'entier inférieur
       type <- "deux échantillons indépendants (Welch)"
     }
     n <- n1 + n2; cols <- c(xn, yn)

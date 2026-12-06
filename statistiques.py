@@ -25,7 +25,7 @@
 #  Lancement   : python3 statistiques.py
 #  Le bot Telegram importe ce module : tkinter n'est chargé que pour l'interface.
 #  Auteur : Jean-François BRUNET – JFBConseils – Novembre 2026
-#  Rev.   :
+#  Rev.   : Décembre 2026 (protocole de validation) ; 
 # =============================================================================
 
 import atexit
@@ -1225,11 +1225,11 @@ class Etude:
             return r
         return self._r("anova", params)
 
-    def capabilite(self, colonne, lsl=None, usl=None, cible=None, sigma_intra=None):
+    def capabilite(self, colonne, lsl=None, usl=None, cible=None, sigma_intra=None, sous_groupes=None):
         if lsl is None and usl is None:
             raise ErreurStat("Saisir au moins une limite de spécification (LSL ou USL).")
         return self._r("capabilite", {"colonne": colonne, "lsl": lsl, "usl": usl,
-                                      "cible": cible, "sigma_intra": sigma_intra})
+                                      "cible": cible, "sigma_intra": sigma_intra, "sous_groupes": sous_groupes})
 
     def kappa(self, a, b):
         return self._r("kappa", {"a": a, "b": b})
@@ -1356,14 +1356,18 @@ Données :
 • Séparateurs reconnus : tabulation, point-virgule, virgule, espace. Décimale : point ou virgule.
 • Les cases vides et les mentions NA sont traitées comme des valeurs manquantes.
 • Fichiers : txt, csv, tsv, dat, xlsx. Les options de lecture permettent de forcer le séparateur, la décimale ou la présence d'une ligne de noms.
+• « Effacer la saisie » vide la zone de saisie et aussi les données chargées. Un clic droit dans la zone de saisie (et dans la zone « Conclusions et commentaires » de l'onglet Rapport)
+  propose Couper, Copier, Coller, Tout sélectionner et Tout effacer.
 • Une saisie sans ligne de noms est possible si toutes les valeurs de la première ligne sont numériques.
 • Pour un Kappa avec référence : soit une ligne par échantillon, une colonne de référence (reconnue automatiquement si son nom évoque une référence ou une norme)
   et une colonne par évaluateur ou par essai ; soit une ligne par évaluation (colonnes réponse, évaluateur, échantillon, essai, référence : format long, reconnu à ses noms de colonnes).
 • Équivalence (Tests) : test d'équivalence TOST à 1 échantillon (moyenne et cible), à 2 échantillons indépendants ou apparié ; l'utilisateur fixe la marge (symétrique ou limites asymétriques) sur la différence.
-• Kappa — évaluation par opérateur : avec une référence et plusieurs essais par opérateur (colonnes A1, A2, A3, B1…), cocher « Évaluation par opérateur » ; 
-  les colonnes sont regroupées par leur nom sans être fusionnées (tableaux intra-opérateur, opérateur / norme, entre opérateurs, tous les opérateurs et la norme).
+• Kappa — évaluation par opérateur : avec une référence et plusieurs essais par opérateur, une ligne par pièce et une colonne par essai (A1, A2, A3, B1…), cocher « Évaluation par opérateur » ; 
+  les colonnes sont regroupées par leur nom sans être fusionnées. Le résultat comprend les tableaux intra-opérateur, opérateur / norme, entre opérateurs, tous les opérateurs et la norme, la non-concordance
+  (OK / NOK, NOK / OK, mixte),
+  les Kappa de Fleiss (intra et entre opérateurs, avec Z et p-value) et cinq graphiques. Le format long de la feuille d'origine (une ligne par essai) doit d'abord être mis en colonnes.
 • Kappa — instrumentation d'attribut, méthode analytique : une ligne par pièce (valeur de référence connue, nombre d'acceptations sur n essais), nombre d'essais et limite(s) de tolérance ; 
-  biais, répétabilité et courbe de performance.
+  biais, répétabilité, courbe de performance et droite d'ajustement. La courbe est ajustée par maximum de vraisemblance ; Minitab ajuste une droite sur les scores normaux.
 • « Générer des données… » crée une variable aléatoire : tirage « aléatoire (random) » entre deux bornes, sans loi particulière, ou loi au choix 
   (normale, uniforme, Poisson, Student, Fisher, khi², binomiale, géométrique, hypergéométrique, exponentielle, gamma, logistique, Weibull, log-normale, bêta), avec les paramètres de la loi,
   le nombre de valeurs, le nom de la variable, le nombre de décimales et, si on le souhaite, une valeur d'initialisation pour retrouver exactement le même tirage. 
@@ -1408,7 +1412,8 @@ Analyses :
   ou des totaux saisis. Tests exacts de Poisson.
 • Estimation : intervalle de confiance d'une moyenne (loi normale si σ est connu, t de Student sinon) pour un niveau de confiance choisi, bilatéral ou unilatéral ; avec une marge d'erreur souhaitée,
   la taille d'échantillon nécessaire est calculée. Les données peuvent être une colonne ou un résumé saisi.
-• Identification de loi : ajuste plusieurs lois (normale, log-normale, exponentielle, gamma, Weibull, logistique, valeur extrême) à chaque série, avec le test d'Anderson-Darling (p-value par simulation),
+• Identification de loi : ajuste plusieurs lois (normale, log-normale, exponentielle à 1 ou 2 paramètres, gamma, Weibull, logistique, log-logistique, valeurs extrêmes maximum et minimum, et les lois à 3 paramètres 
+  log-normale, Weibull, gamma et log-logistique) à chaque série, avec le test d'Anderson-Darling (p-value par simulation),
   le critère AIC, les densités ajustées et les diagrammes de probabilité ; H0 : la série suit la loi testée.
 • Corrélation : coefficients de Pearson, Spearman ou Kendall pour toutes les paires de séries, avec p-value (H0 : pas de corrélation), intervalle de confiance (Pearson) et matrice graphique.
 • Régression : linéaire simple ou multiple, ou polynôme de degré 2 ou 3 pour une variable ; équation, R², analyse de variance, coefficients testés (H0 : coefficient nul), VIF, Durbin-Watson, 
@@ -1433,13 +1438,20 @@ Analyses :
   – indépendance de deux variables ; homogénéité de plusieurs populations (même calcul, interprétation différente) ; effectifs observés et théoriques, résidus, V de Cramér,
     correction de Yates et test exact de Fisher pour un tableau 2 × 2 ou si les effectifs théoriques sont trop petits ;
   – conformité à une répartition attendue (proportions saisies, égales par défaut) ou à une loi normale (classes équiprobables ; moyenne et écart-type estimés ou donnés).
-• Capabilité : Pp/Ppk à partir de l'écart-type global ; Cp/Cpk/Cm/Cmk uniquement si un écart-type intra-sous-groupe est fourni. Au moins une limite de spécification est requise.
-• Kappa de Cohen (non pondéré), trois modes :
+• Capabilité : Pp/Ppk à partir de l'écart-type global ; Cp/Cpk/Cm/Cmk si un écart-type intra-sous-groupe est fourni ou si une colonne de sous-groupes est choisie (écart-type intra poolé corrigé par c4, 
+  écart-type inter par les étendues mobiles des moyennes, indices inter/intra, comme Minitab) ou si l'option « observations individuelles » est choisie (écart-type intra par les étendues mobiles). 
+  PPM observés et attendus. Au moins une limite de spécification est requise.
+• Kappa (non pondéré : Cohen contre la référence, Fleiss entre essais ou entre opérateurs), quatre modes :
   – deux évaluations : accord entre deux colonnes de catégories ;
   – référence (norme) : une colonne de référence et une colonne par évaluateur (ou par essai) ; le Kappa de chaque évaluateur contre la référence dit s'il est satisfaisant (> 0,75),
     à améliorer (0,40 à 0,75) ou insuffisant (< 0,40), avec l'accord en % et son intervalle de confiance, et l'accord des évaluateurs entre eux ;
   – référence en format long : une ligne par évaluation (réponse, évaluateur, échantillon, essai éventuel et référence de l'échantillon, comme dans une analyse de concordance Minitab) ; 
-    les colonnes sont remises en forme automatiquement, sans modifier les données chargées, et le résultat est le même que dans le mode précédent.
+    les colonnes sont remises en forme automatiquement, sans modifier les données chargées, et le résultat est le même que dans le mode précédent ;
+  – évaluation par opérateur (case à cocher du mode référence) : concordance intra-opérateur, opérateur / norme, entre opérateurs et tous / norme avec intervalles exacts, non-concordance, Kappa de Fleiss ; 
+    cinq graphiques (concordance intra-opérateur, contre la norme, entre opérateurs, Kappa par opérateur, répartition des réponses) ;
+  – instrumentation d'attribut, méthode analytique (voir Données).
+  Le Kappa contre la référence est celui de Cohen sur les essais cumulés ; Minitab utilise un Kappa de Fleiss avec standard connu, aux valeurs un peu différentes (écart accepté dans le protocole de validation).
+  Les graphiques de répartition des réponses affichent OK en vert et NOK en rouge.
   Interprétation selon l'échelle de Landis et Koch (1977) ; repères AIAG (MSA) pour les systèmes de mesure.
 • Cartes de contrôle aux attributs (Qualité) : carte p (proportion d'unités défectueuses), carte np (nombre d'unités défectueuses), carte c (nombre de défauts par unité de contrôle de taille constante) 
   et carte u (défauts par unité), avec des effectifs d'inspection variables (limites variables, sauf carte c) et, au choix, une colonne de phases ou un numéro de point à partir duquel commence la phase « Après » 
@@ -1451,19 +1463,23 @@ Analyses :
   des sous-groupes de tailles différentes donnent des limites variables. Limites calculées d'après les données (3 écarts-types), 8 tests de causes spéciales au choix (1 à 4 par défaut),
   écart-type intra-sous-groupe estimé, utilisable dans l'onglet Capabilité.
   Avant / Après : une colonne de phases, ou un numéro de point de rupture, calcule les limites séparément dans chaque phase et les trace en escalier.
+  Plusieurs colonnes de mesures peuvent être sélectionnées à la fois : une carte par variable, dont le nom figure dans le titre de chaque graphique.
 • Gage R&R, conventions de Minitab par défaut (à vérifier dans les résultats, qui les rappellent) :
   – croisée : pièces × opérateurs × répétitions, une ligne par mesure, plan équilibré ; méthode ANOVA, interaction retirée si sa p-value dépasse 0,05 (AIAG : 0,25), composantes de variance,
-    % contribution, % variation d'étude (L = 6), % tolérance si la tolérance est donnée, nombre de catégories distinctes ; moins de 10 % acceptable, 10 à 30 % acceptable sous conditions, plus de 30 % inacceptable ;
+    % contribution, % variation d'étude (L = 6), % tolérance si la tolérance est donnée, nombre de catégories distinctes (au minimum 1, comme Minitab) ; moins de 10 % acceptable, 10 à 30 % acceptable sous conditions, 
+    plus de 30 % inacceptable ;
   – emboîtée : chaque pièce n'est mesurée que par un seul opérateur (essai destructif) ; pièces emboîtées dans les opérateurs, plan équilibré (même nombre de pièces par opérateur, même nombre de répétitions) ;
     mêmes indicateurs que la croisée, sans interaction ;
   – type 1 : une pièce étalon mesurée de nombreuses fois ; biais et test t, Cg et Cgk (K = 20 % de la tolérance, L = 6, seuil 1,33).
+  Les graphiques portent le nom de la variable mesurée. Les R&R croisée et emboîtée fournissent aussi un rapport de synthèse (6 graphiques pour la croisée, 5 pour l'emboîtée), comme Minitab.
 
 
 Projet et rapport (onglet Rapport) :
 • Chaque analyse calculée est conservée dans le journal de l'onglet Rapport.
 • « Enregistrer le projet » sauvegarde les données, tous les résultats (texte, tableaux, graphiques) et les réglages des onglets dans un fichier .statproj ; 
   « Ouvrir un projet » reprend le travail où il s'était arrêté.
-• « Générer le rapport PDF » produit un rapport de synthèse : titre, auteur, conclusions saisies, synthèse des analyses cochées, description des données, puis le détail de chaque analyse. Nécessite python3-reportlab.
+• « Générer le rapport PDF » produit un rapport de synthèse : titre, auteur, conclusions saisies (clic droit pour coller un texte), synthèse des analyses cochées, description des données, puis le détail de chaque analyse.
+• Les analyses du journal se cochent, se revoient par double-clic et se réordonnent avec ▲ ▼ ; le rapport suit l'ordre du journal et indique, pour chaque analyse, l'onglet d'origine et les variables utilisées.
 • Le rapport décrit les données actuellement chargées ; chaque analyse porte sur les données au moment du calcul.
 
 Précautions :
@@ -1611,23 +1627,41 @@ class PanneauGraphiques:
                                    creationflags=NO_WINDOW)
                 if r.returncode != 0:
                     raise RuntimeError((r.stderr or "échec PowerShell").strip().splitlines()[0])
-                messagebox.showinfo(TITRE, "Image copiée\n\nColler avec Ctrl+V", parent=parent)
             except Exception as e:
                 messagebox.showerror(TITRE, f"Copie impossible : {e}\n\n« Enregistrer… » crée un fichier PNG à insérer.", parent=parent)
             return
-        for cmd in (["wl-copy", "--type", "image/png"], ["xclip", "-selection", "clipboard", "-t", "image/png"]):
-            if shutil.which(cmd[0]):
-                try:
-                    if cmd[0] == "wl-copy":
-                        with open(src, "rb") as f:
-                            subprocess.run(cmd, stdin=f, check=True, timeout=10)
-                    else:
-                        subprocess.Popen(cmd + ["-i", src], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # xclip reste actif pour servir le presse-papiers
-                    messagebox.showinfo(TITRE, "Image copiée\n\nColler avec Ctrl+V", parent=parent)
-                    return
-                except Exception as e:
-                    messagebox.showerror(TITRE, f"Copie impossible : {e}", parent=parent)
-                    return
+        # Outil selon la session : wl-copy sous Wayland, xclip sous X11 ; en cas d'échec, l'autre outil est essayé
+        wl, xc = ["wl-copy", "--type", "image/png"], ["xclip", "-selection", "clipboard", "-t", "image/png"]
+        ordre = [wl, xc] if os.environ.get("WAYLAND_DISPLAY") else [xc, wl]
+        erreurs = []
+        for cmd in ordre:
+            if not shutil.which(cmd[0]):
+                continue
+            try:
+                if cmd[0] == "wl-copy":
+                    import tempfile
+                    with open(src, "rb") as f, tempfile.TemporaryFile() as err:
+                        r = subprocess.run(cmd, stdin=f, stdout=subprocess.DEVNULL, stderr=err, timeout=10)
+                        err.seek(0)
+                        msg = err.read().decode("utf-8", "replace").strip()
+                    if r.returncode != 0:
+                        raise RuntimeError(msg or f"code {r.returncode}")
+                else:
+                    p = subprocess.Popen(cmd + ["-i", src], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)   # xclip reste actif pour servir le presse-papiers
+                    try:
+                        if p.wait(timeout=1.5) != 0:     # xclip passe en arrière-plan (code 0) pour servir le presse-papiers
+                            raise RuntimeError(p.stderr.read().decode("utf-8", "replace").strip() or f"code {p.returncode}")
+                    except subprocess.TimeoutExpired:
+                        pass                             # encore actif au premier plan : il sert le presse-papiers
+                return
+            except Exception as e:
+                erreurs.append(f"{cmd[0]} : {e}")
+        if erreurs:
+            if not shutil.which("xclip") and not os.environ.get("WAYLAND_DISPLAY"):
+                erreurs.append("xclip n'est pas installé : sudo apt install -y xclip")
+            messagebox.showerror(TITRE, "Copie impossible :\n" + "\n".join(erreurs)
+                                 + "\n\n« Enregistrer… » crée un fichier PNG à insérer.", parent=parent)
+            return
         messagebox.showinfo(TITRE, "La copie dans le presse-papiers demande l'outil « xclip » (ou « wl-clipboard » sous Wayland) :\n"
                                    "sudo apt install -y xclip\n\nEn attendant, « Enregistrer… » crée un fichier PNG à insérer (Insertion > Image dans Writer).", parent=parent)
 
@@ -1809,6 +1843,10 @@ class ZoneResultat:
         sy.pack(side="right", fill="y")
         self.texte.pack(side="left", fill="both", expand=True)
         self.pan.add(gauche, weight=2)
+        self.texte.bind("<Button-3>", self._menu_contextuel)
+        self.texte.bind("<Control-a>", lambda e: (self.texte.tag_add("sel", "1.0", "end-1c"), "break")[1])
+        self.texte.bind("<Control-c>", lambda e: (self.copier_selection(), "break")[1])
+        self.texte.bind("<Button-1>", lambda e: self.texte.focus_set(), add="+")
         self.graphes = PanneauGraphiques(self.pan, plein_ecran=self.agrandir)
         self._graphes_visibles = False
         gras = tkfont.nametofont("TkFixedFont").copy()
@@ -1893,6 +1931,45 @@ class ZoneResultat:
         self._montrer_graphes(bool(res.figures))
         self.graphes.definir(res.figures)
 
+    def _vers_presse_papiers(self, texte):
+        """Place un texte dans le presse-papiers (Tk ; sous Wayland, aussi directement avec wl-copy pour le relais VNC)."""
+        racine = self.app.root
+        racine.clipboard_clear()
+        racine.clipboard_append(texte)
+        racine.update()                      # le contenu reste disponible après la fermeture éventuelle de la fenêtre
+        if not EST_WINDOWS and os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+            try:
+                subprocess.run(["wl-copy"], input=texte.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            except Exception:
+                pass
+
+    def copier_selection(self):
+        """Copie le texte sélectionné dans la zone de résultat (clic droit > Copier)."""
+        import tkinter as tk
+        try:
+            sel = self.texte.get("sel.first", "sel.last")
+        except tk.TclError:
+            sel = ""
+        if not sel:
+            self.app.statut("Rien n'est sélectionné : sélectionner du texte à la souris, ou utiliser « Tout sélectionner ».")
+            return
+        self._vers_presse_papiers(sel)
+        self.app.statut("Sélection copiée : Ctrl+V pour coller.")
+
+    def _menu_contextuel(self, ev):
+        import tkinter as tk
+        m = tk.Menu(self.texte, tearoff=0)
+        m.add_command(label="Copier la sélection", command=self.copier_selection)
+        m.add_command(label="Tout sélectionner", command=lambda: self.texte.tag_add("sel", "1.0", "end-1c"))
+        m.add_separator()
+        m.add_command(label="Copier tout le résultat", command=self.copier)
+        m.add_command(label="Copier les tableaux (tableur)", command=lambda: self.copier(tableur=True))
+        try:
+            m.tk_popup(ev.x_root, ev.y_root)
+        finally:
+            m.grab_release()
+        return "break"
+
     def copier(self, tableur=False):
         """Copie dans le presse-papiers le texte du résultat (titre, lignes, tableaux, remarques), à coller dans un traitement de texte
         ou un courriel ; avec tableur=True, les tableaux seuls, séparés par des tabulations, à coller dans un tableur."""
@@ -1904,10 +1981,7 @@ class ZoneResultat:
         if not contenu.strip():
             messagebox.showinfo(TITRE, "Ce résultat ne contient aucun tableau.")
             return
-        racine = self.app.root
-        racine.clipboard_clear()
-        racine.clipboard_append(contenu + "\n")
-        racine.update()                      # le contenu reste disponible après la fermeture éventuelle de la fenêtre
+        self._vers_presse_papiers(contenu + "\n")
         self.app.statut(("Tableaux copiés (à coller dans un tableur)" if tableur else "Résultat copié dans le presse-papiers")
                         + " : Ctrl+V pour coller.")
 
@@ -2273,7 +2347,7 @@ class Application:
         barre.pack(fill="x", padx=8, pady=8)
         ttk.Button(barre, text="Ouvrir un fichier…", command=self.ouvrir_fichier).pack(side="left", padx=(0, 6))
         ttk.Button(barre, text="Charger la saisie", command=self.charger_saisie).pack(side="left", padx=6)
-        ttk.Button(barre, text="Effacer la saisie", command=lambda: self.saisie.delete("1.0", "end")).pack(side="left", padx=6)
+        ttk.Button(barre, text="Effacer la saisie", command=self.effacer_saisie).pack(side="left", padx=6)
         ttk.Button(barre, text="Exporter en CSV…", command=self.exporter_csv).pack(side="left", padx=6)
         ttk.Button(barre, text="Générer des données…", command=self.generer_donnees).pack(side="left", padx=6)
         self._bouton_illustration(barre, "Données").pack(side="left", padx=6)
@@ -2316,10 +2390,12 @@ class Application:
         self.arbre.pack(side="left", fill="both", expand=True)
         pan.add(cadre_a, weight=2)
 
-    def _menu_saisie(self):
-        """Menu du clic droit sur la zone de saisie (Couper, Copier, Coller, Tout sélectionner, Effacer)."""
+    def _menu_saisie(self, t=None):
+        """Menu du clic droit sur une zone de texte (Couper, Copier, Coller, Tout sélectionner, Effacer) : la zone de saisie par défaut,
+        ou une autre zone passée en paramètre (conclusions du rapport)."""
         tk = self.tk
-        t = self.saisie
+        defaut = t is None
+        t = self.saisie if defaut else t
         menu = tk.Menu(t, tearoff=0)
         menu.add_command(label="Couper", command=lambda: t.event_generate("<<Cut>>"))
         menu.add_command(label="Copier", command=lambda: t.event_generate("<<Copy>>"))
@@ -2343,7 +2419,8 @@ class Application:
             t.bind(seq, ouvrir)
         # Entrée du pavé numérique : Tk l'ignore par défaut dans une zone de texte ; elle se comporte comme Entrée
         t.bind("<KP_Enter>", lambda e: (t.event_generate("<Return>"), "break")[1])
-        self.menu_saisie = menu
+        if defaut:
+            self.menu_saisie = menu
 
     # --- Analyse par groupe
     def _periode_groupe(self, col):
@@ -2485,6 +2562,16 @@ class Application:
         dec = {"Automatique": "auto", "Point": ".", "Virgule": ","}[self.v_dec.get()]
         ent = {"Automatique": "auto", "Oui": True, "Non": False}[self.v_ent.get()]
         return dict(sep=sep, dec=dec, entete=ent)
+
+    def effacer_saisie(self):
+        """Vide la zone de saisie et la fenêtre « Données chargées » : plus aucune donnée n'est chargée."""
+        self.saisie.delete("1.0", "end")
+        self.arbre.delete(*self.arbre.get_children())
+        self.arbre["columns"] = ()
+        self.etude.donnees = None
+        self.resume_var.set("Aucune donnée chargée.")
+        self._maj_choix()
+        self.statut("Saisie et données chargées effacées.")
 
     def charger_saisie(self):
         from tkinter import messagebox
@@ -2685,6 +2772,7 @@ class Application:
         self.txt_rap.configure(yscrollcommand=sy.set)
         sy.pack(side="right", fill="y")
         self.txt_rap.pack(side="left", fill="x", expand=True)
+        self._menu_saisie(self.txt_rap)    # clic droit : Couper, Copier, Coller…
 
         ttk.Label(rap, text="Analyses effectuées (case : inclure ou non dans le rapport ; double-clic : revoir le résultat dans son onglet ; "
                             "▲ ▼ : changer l'ordre des analyses dans le rapport)").pack(anchor="w", padx=10, pady=(8, 0))
@@ -2720,7 +2808,7 @@ class Application:
         return {"sep": self.v_sep, "dec": self.v_dec, "ent": self.v_ent, "alpha": self.v_alpha, "tx": self.v_tx, "ty": self.v_ty,
                 "mu": self.v_mu, "talt": self.v_talt, "tapp": self.v_tapp, "tvar": self.v_tvar, "amode": self.v_amode,
                 "aval": self.v_aval, "agrp": self.v_agrp, "cs": self.v_cs, "lsl": self.v_lsl, "cib": self.v_cib,
-                "usl": self.v_usl, "sig": self.v_sig, "kmode": self.v_kmode, "ka": self.v_ka, "kb": self.v_kb, "kref": self.v_kref,
+                "usl": self.v_usl, "sig": self.v_sig, "csg": self.v_csg, "kmode": self.v_kmode, "ka": self.v_ka, "kb": self.v_kb, "kref": self.v_kref,
                 "kresp": self.v_kresp, "kev": self.v_kev, "kech": self.v_kech, "kess": self.v_kess, "kreflong": self.v_kreflong,
                 "fx": self.v_fx, "fy": self.v_fy, "falt": self.v_falt, "xtype": self.v_xtype, "xformat": self.v_xformat,
                 "xa": self.v_xa, "xb": self.v_xb, "xvar": self.v_xvar, "xlab": self.v_xlab, "xloi": self.v_xloi,
@@ -2733,7 +2821,7 @@ class Application:
                 "rcp": self.v_rcp, "rco": self.v_rco, "rcm": self.v_rcm, "rctol": self.v_rctol, "rcl": self.v_rcl, "rca": self.v_rca}
 
     def _listes_ui(self):
-        return {"desc": self.lb_desc, "norm": self.lb_norm, "anova": self.lb_anova, "kev": self.lb_kev, "xcols": self.lb_xcols, "ccols": self.lb_ccols, **self.listes_decl}
+        return {"desc": self.lb_desc, "norm": self.lb_norm, "anova": self.lb_anova, "kev": self.lb_kev, "xcols": self.lb_xcols, "ccols": self.lb_ccols, "cvals": self.lb_cvals, **self.listes_decl}
 
     def _etat_ui(self):
         """Réglages courants des onglets (pour analyse ultérieure)."""
@@ -3339,13 +3427,16 @@ class Application:
         self.z_estim, _ = self._onglet_decl(nb, "Estimation", "est", champs, "estimation", libre=lambda p: p.get("source") == "resume")
 
     LOIS_ID = [("Normale", "normale"), ("Log-normale", "lognormale"), ("Exponentielle", "exponentielle"), ("Gamma", "gamma"),
-               ("Weibull", "weibull"), ("Logistique", "logistique"), ("Valeur extrême (Gumbel)", "gumbel")]
+               ("Weibull", "weibull"), ("Logistique", "logistique"), ("Valeur extrême (Gumbel, maximum)", "gumbel"),
+               ("Valeur extrême (Gumbel, minimum)", "gumbel_min"), ("Log-logistique", "loglogistique"), ("Exponentielle à 2 paramètres", "exponentielle2"),
+               ("Log-normale à 3 paramètres", "lognormale3"), ("Weibull à 3 paramètres", "weibull3"), ("Gamma à 3 paramètres", "gamma3"),
+               ("Log-logistique à 3 paramètres", "loglogistique3")]
 
     def _onglet_identification(self, nb):
         champs = [
             {"id": "colonnes", "lib": "Séries à analyser", "type": "cols"},
             {"id": "lois", "lib": "Lois à comparer", "type": "liste", "opts": self.LOIS_ID, "hauteur": 7},
-            {"id": "simulations", "lib": "Tirages de simulation", "type": "num", "defaut": "200",
+            {"id": "simulations", "lib": "Tirages de simulation", "type": "num", "defaut": "1000",
              "aide": "pour la p-value (plus de tirages = plus précis, plus lent)"}]
         self.z_ident, _ = self._onglet_decl(nb, "Identification de loi", "ident", champs, "identification",
                                             aide="Chaque loi est ajustée aux données ; H0 : les données suivent cette loi. Elle est conservée si p-value ≥ α. "
@@ -3571,8 +3662,9 @@ class Application:
         ttk.Label(c, text="Les cellules vides donnent des sous-groupes de tailles différentes.\nValeurs individuelles : une seule colonne.", foreground="#555555", justify="left").grid(row=2, column=2, sticky="nw", padx=12)
         ttk.Radiobutton(c, text="Une colonne de mesures et une colonne qui désigne le sous-groupe de chaque mesure", variable=self.v_cfmt, value="long").grid(row=3, column=0, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Label(c, text="Mesures").grid(row=4, column=0, sticky="e", padx=(20, 4), pady=3)
-        self.cb_cval = self._combo(c, self.v_cval)
-        self.cb_cval.grid(row=4, column=1, sticky="w")
+        cadre_v, self.lb_cvals = self._liste_multi(c)
+        cadre_v.grid(row=4, column=1, sticky="w", pady=3)
+        ttk.Label(c, text="Plusieurs colonnes de mesures : une carte (et ses tableaux) par colonne, avec les mêmes sous-groupes.", foreground="#555555").grid(row=4, column=2, sticky="nw", padx=12)
         ttk.Label(c, text="Sous-groupes").grid(row=5, column=0, sticky="e", padx=(20, 4), pady=3)
         self.cb_cgrp = self._combo(c, self.v_cgrp)
         self.cb_cgrp.grid(row=5, column=1, sticky="w")
@@ -3608,7 +3700,7 @@ class Application:
         type_ = TYPES_CARTE_R[self.v_ctype.get()]
         tests = [i + 1 for i, v in enumerate(self.v_ctests) if v.get()]
         params = {"type": type_, "format": self.v_cfmt.get(), "colonnes": [self.lb_ccols.get(i) for i in self.lb_ccols.curselection()],
-                  "valeur": self.v_cval.get(), "groupe": self.v_cgrp.get(), "tests": tests or [0],
+                  "valeur": [self.lb_cvals.get(i) for i in self.lb_cvals.curselection()], "groupe": self.v_cgrp.get(), "tests": tests or [0],
                   "ordre": "" if self.v_cordre.get() == AUCUN_ORDRE else self.v_cordre.get(),
                   "phase": "" if self.v_cphase.get() == AUCUN_GROUPE else self.v_cphase.get(), "rupture": rupt}
         self.lancer(self.z_carte, lambda: self.etude.commande("carte", params))
@@ -3746,7 +3838,7 @@ class Application:
         c = ttk.Frame(f)
         c.pack(fill="x", padx=8, pady=8)
         self.v_cs = tk.StringVar()
-        self.v_lsl, self.v_cib, self.v_usl, self.v_sig = (tk.StringVar() for _ in range(4))
+        self.v_lsl, self.v_cib, self.v_usl, self.v_sig, self.v_csg = (tk.StringVar() for _ in range(5))
         ttk.Label(c, text="Série de mesures").grid(row=0, column=0, sticky="e", padx=4, pady=3)
         self.cb_cap = self._combo(c, self.v_cs)
         self.cb_cap.grid(row=0, column=1, sticky="w")
@@ -3755,8 +3847,12 @@ class Application:
                                         ("Écart-type intra-sous-groupe (facultatif)", self.v_sig)], start=1):
             ttk.Label(c, text=lib).grid(row=i, column=0, sticky="e", padx=4, pady=3)
             ttk.Entry(c, textvariable=var, width=16).grid(row=i, column=1, sticky="w")
-        ttk.Label(c, text="Laisser vide une limite absente. Sans écart-type intra-sous-groupe, seuls Pp et Ppk sont calculés.").grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=3)
-        ttk.Button(c, text="Calculer", command=self.run_cap).grid(row=6, column=1, sticky="w", pady=8)
+        ttk.Label(c, text="Sous-groupes (facultatif)").grid(row=5, column=0, sticky="e", padx=4, pady=3)
+        self.cb_csg = self._combo(c, self.v_csg)
+        self.cb_csg.grid(row=5, column=1, sticky="w")
+        ttk.Label(c, text="Laisser vide une limite absente. Sans écart-type intra-sous-groupe ni colonne de sous-groupes, seuls Pp et Ppk sont calculés.\n"
+                          "Avec une colonne de sous-groupes : écart-type intra (poolé, corrigé par c4) et inter/intra calculés comme dans Minitab. Pour des observations individuelles : choisir « étendues mobiles ». Un écart-type saisi est prioritaire.").grid(row=6, column=0, columnspan=3, sticky="w", padx=4, pady=3)
+        ttk.Button(c, text="Calculer", command=self.run_cap).grid(row=7, column=1, sticky="w", pady=8)
         self.z_cap = self._nouvelle_zone(f, "Capabilité")
 
     def run_cap(self):
@@ -3769,7 +3865,12 @@ class Application:
             self.z_cap.afficher_erreur(str(e))
             return
         col = self.v_cs.get()
-        self.lancer(self.z_cap, lambda: self.etude.capabilite(col, lsl, usl, cib, sig))
+        sg = self.v_csg.get()
+        if sg == "— observations individuelles (étendues mobiles) —":
+            sg = "__etendues_mobiles__"
+        elif sg == "— aucune —" or sg == col:
+            sg = None
+        self.lancer(self.z_cap, lambda: self.etude.capabilite(col, lsl, usl, cib, sig, sg))
 
     def _onglet_kappa(self, nb):
         tk, ttk = self.tk, self.ttk
@@ -4186,6 +4287,8 @@ class Application:
                               (self.cb_ka, tout, self.v_ka), (self.cb_kb, tout, self.v_kb), (self.cb_kref, tout, self.v_kref)]:
             cb["values"] = vals
             var.set(vals[0] if vals else "")
+        self.cb_csg["values"] = ["— aucune —", "— observations individuelles (étendues mobiles) —"] + tout
+        self.v_csg.set("— aucune —")
         self.cb_ty["values"] = ["— un échantillon —"] + num
         self.v_ty.set("— un échantillon —")
         if len(num) >= 2:
@@ -4214,7 +4317,11 @@ class Application:
         for n in num:
             self.lb_ccols.insert("end", n)
         self.lb_ccols.select_set(0, "end")
-        self.cb_cval["values"] = num
+        self.lb_cvals.delete(0, "end")
+        for n in num:
+            self.lb_cvals.insert("end", n)
+        if num:
+            self.lb_cvals.select_set(0)
         self.cb_cgrp["values"] = tout
         self.v_cval.set(num[0] if num else "")
         self.v_cgrp.set(txt[0] if txt else (tout[1] if len(tout) > 1 else ""))

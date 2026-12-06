@@ -92,6 +92,12 @@ decision <- function(pv, ok, ko) {
 ECH <- 1   # échelle de rendu des figures (1 = taille de base) ; fixée par params.json
 PREFIXE <- ""        # préfixe des fichiers PNG (analyse par groupe : g1_, g2_, ...)
 ETIQ_GROUPE <- ""    # étiquette du groupe en cours (« Centre = Est »), inscrite en haut de chaque figure
+couleur_reponse <- function(niv) {   # vert pour les réponses conformes, rouge pour les non conformes, autres couleurs sinon
+  n <- tolower(trimws(niv)); autres <- c("#2a5d9f", "#e0a030", "#7a4fa3", "#888888"); j <- 0
+  vapply(n, function(z) if (z %in% c("ok", "conforme", "bon", "accepté", "accepte", "bonne", "oui")) "#2e8b57"
+                        else if (z %in% c("nok", "non conforme", "non-conforme", "mauvais", "rejeté", "rejete", "ko", "non")) "#b03030"
+                        else { j <<- j + 1; autres[(j - 1) %% length(autres) + 1] }, "")
+}
 lire_png <- function(nom, largeur = 900, hauteur = 600) {
   nom <- paste0(PREFIXE, nom)
   chemin <- file.path(sortie, nom)
@@ -497,6 +503,32 @@ cmd_capabilite <- function(d, p) {
   nom <- nom_colonne(d, p$colonne, "Série de mesures")
   x <- sans_na(col_num(d, nom))
   lsl <- num(p$lsl); usl <- num(p$usl); cible <- num(p$cible); sw <- num(p$sigma_intra)
+  # Sous-groupes facultatifs (colonne d'identifiants) : sigma intra poolé corrigé par c4 (convention Minitab) et sigma inter (étendues mobiles des moyennes)
+  em <- !is.null(p$sous_groupes) && identical(as.character(p$sous_groupes), "__etendues_mobiles__")
+  sg_nom <- if (!em && !is.null(p$sous_groupes) && nzchar(as.character(p$sous_groupes))) nom_colonne(d, p$sous_groupes, "Sous-groupes") else NA_character_
+  sig_b <- NA_real_; sig_ei <- NA_real_; sg_info <- NULL
+  if (em) {   # observations individuelles : sigma intra par les étendues mobiles (n = 2), comme Minitab
+    xr <- col_num(d, nom); xr <- xr[is.finite(xr)]
+    if (length(xr) >= 3) {
+      sig_w <- mean(abs(diff(xr))) / 1.128
+      if (is.na(sw) || sw <= 0) sw <- sig_w
+      sg_info <- sprintf("Observations individuelles — σ intra (étendues mobiles) = %s", fmt(sig_w, 6))
+    }
+  }
+  if (!is.na(sg_nom)) {
+    xr <- col_num(d, nom); gr <- as.character(d[[sg_nom]]); ok <- is.finite(xr) & !is.na(gr) & nzchar(gr)
+    xr <- xr[ok]; gr <- factor(gr[ok], levels = unique(gr[ok]))
+    ni <- as.numeric(table(gr)); k <- length(ni)
+    if (k >= 2 && any(ni > 1)) {
+      ss <- sum(tapply(xr, gr, function(v) sum((v - mean(v))^2))); dd <- sum(ni - 1)
+      c4f <- function(m) { nu <- m - 1; sqrt(2 / nu) * exp(lgamma((nu + 1) / 2) - lgamma(nu / 2)) }
+      sig_w <- sqrt(ss / dd) / c4f(dd + 1)
+      if (is.na(sw) || sw <= 0) sw <- sig_w
+      mrb <- mean(abs(diff(as.numeric(tapply(xr, gr, mean))))); nbar <- mean(ni)
+      sig_b <- sqrt(max(0, (mrb / 1.128)^2 - sig_w^2 / nbar)); sig_ei <- sqrt(sig_b^2 + sig_w^2)
+      sg_info <- sprintf("%d sous-groupes (taille moyenne %s) — σ intra = %s — σ inter = %s — σ inter/intra = %s", k, fmt(nbar, 3), fmt(sig_w, 6), fmt(sig_b, 6), fmt(sig_ei, 6))
+    }
+  }
   res <- suppressWarnings(indices_capabilite(x, LSL = lsl, USL = usl, cible = cible, sigma_within = sw))
   longue <- data.frame(Indicateur = names(res), Valeur = as.numeric(unlist(res[1, ], use.names = FALSE)), stringsAsFactors = FALSE)
   longue <- longue[!is.na(longue$Valeur), , drop = FALSE]
@@ -528,10 +560,36 @@ cmd_capabilite <- function(d, p) {
   l <- c(sprintf("Effectif : %d — moyenne : %s — écart-type global : %s", length(x), fmt(g("Moyenne")), fmt(g("Sigma_global"))),
          sprintf("Pp = %s — Ppk = %s", fmt(g("Pp"), 4), fmt(g("Ppk"), 4)))
   if (!is.na(sw) && sw > 0) l <- c(l, sprintf("Cp = %s — Cpk = %s — Cm = %s — Cmk = %s", fmt(g("Cp"), 4), fmt(g("Cpk"), 4), fmt(g("Cm"), 4), fmt(g("Cmk"), 4)))
+  if (!is.null(sg_info)) {
+    l <- c(l, sg_info)
+    if (is.finite(sig_ei) && sig_ei > 0) {
+      pe_l <- if (is.na(lsl)) NA_real_ else stats::pnorm(lsl, mean(x), sig_ei) * 1e6
+      pe_u <- if (is.na(usl)) NA_real_ else (1 - stats::pnorm(usl, mean(x), sig_ei)) * 1e6
+      l <- c(l, sprintf("PPM attendus (inter/intra) sous LSL : %s — au-dessus de USL : %s", fmt(pe_l, 5), fmt(pe_u, 5)))
+    }
+    cpk_s <- function(sg) { v <- c(if (!is.na(usl)) (usl - mean(x)) / (3 * sg), if (!is.na(lsl)) (mean(x) - lsl) / (3 * sg)); min(v) }
+    if (!is.na(lsl) && !is.na(usl) && is.finite(sig_ei) && sig_ei > 0) {
+      l <- c(l, sprintf("Inter/intra : Cp = %s — Cpk = %s", fmt((usl - lsl) / (6 * sig_ei), 4), fmt(cpk_s(sig_ei), 4)))
+      longue <- rbind(longue, data.frame(Indicateur = c("Sigma_inter", "Sigma_inter_intra", "Cp_inter_intra", "Cpk_inter_intra"),
+                                         Valeur = c(sig_b, sig_ei, (usl - lsl) / (6 * sig_ei), cpk_s(sig_ei)), stringsAsFactors = FALSE))
+    }
+  }
+  if (!is.na(sw) && sw > 0) {
+    pw_l <- if (is.na(lsl)) NA_real_ else stats::pnorm(lsl, mean(x), sw) * 1e6
+    pw_u <- if (is.na(usl)) NA_real_ else (1 - stats::pnorm(usl, mean(x), sw)) * 1e6
+    l <- c(l, sprintf("PPM attendus (intra) sous LSL : %s — au-dessus de USL : %s", fmt(pw_l, 5), fmt(pw_u, 5)))
+  }
+  po_l <- if (is.na(lsl)) NA_real_ else sum(x < lsl) / length(x) * 1e6
+  po_u <- if (is.na(usl)) NA_real_ else sum(x > usl) / length(x) * 1e6
+  l <- c(l, sprintf("PPM observés sous LSL : %s — au-dessus de USL : %s", fmt(po_l, 5), fmt(po_u, 5)))
+  longue <- rbind(longue, data.frame(Indicateur = c("PPM_observes_sous_LSL", "PPM_observes_sur_USL"), Valeur = c(po_l, po_u), stringsAsFactors = FALSE))
+  longue <- longue[!is.na(longue$Valeur), , drop = FALSE]
   l <- c(l, sprintf("PPM estimés sous LSL : %s — au-dessus de USL : %s", fmt(g("PPM_estimes_sous_LSL"), 5), fmt(g("PPM_estimes_sur_USL"), 5)))
   concl_c <- paste(c(sprintf("Pp = %s ; Ppk = %s", fmt(g("Pp"), 3), fmt(g("Ppk"), 3)),
                      if (!is.na(sw) && sw > 0) sprintf("Cp = %s ; Cpk = %s", fmt(g("Cp"), 3), fmt(g("Cpk"), 3))), collapse = " — ")
-  list(titre = paste("Capabilité —", nom), lignes = l, conclusion = concl_c,
+  lib_sg <- if (em) "observations individuelles (étendues mobiles)" else if (!is.na(sg_nom)) sprintf("sous-groupes : %s", sg_nom) else NULL
+  if (!is.null(lib_sg)) l <- c(sprintf("Sous-groupes : %s", if (em) "aucun — observations individuelles (étendues mobiles)" else sprintf("colonne « %s »", sg_nom)), l)
+  list(titre = paste(c("Capabilité", nom, lib_sg), collapse = " — "), lignes = l, conclusion = concl_c,
        tables = list(Indicateurs = longue), figures = c(fig), avertissements = avert)
 }
 
@@ -614,6 +672,34 @@ cmd_kappa_reference <- function(d, p) {
   mtext("Pointillés : repères AIAG (Kappa = 0,40 et 0,75)", side = 1, line = 4.5, cex = 0.85)
   invisible(dev.off())
 
+  # Graphique 2 : accord de chaque évaluateur avec la référence et intervalle de confiance exact
+  fig2 <- lire_png("accord_evaluateurs.png", largeur = max(700, 120 * length(evs) + 300), hauteur = 520)
+  par(mar = c(6, 4.5, 3, 1))
+  k <- nrow(tab)
+  plot(NA, xlim = c(0.5, k + 0.5), ylim = c(0, 100), xaxt = "n", xlab = "Évaluateur", ylab = "Accord avec la référence (%)",
+       main = sprintf("Accord de chaque évaluateur avec la référence — IC à %s", conf_txt()), cex.main = 0.95)
+  axis(1, at = seq_len(k), labels = tab$Evaluateur, las = if (k > 6) 2 else 1)
+  grid(nx = NA, ny = NULL, col = "#e5e5e5")
+  abline(h = 90, lty = 2, col = "#2e8b57"); abline(h = 70, lty = 3, col = "#b03030")
+  arrows(seq_len(k), tab$IC_inf, seq_len(k), tab$IC_sup, angle = 90, code = 3, length = 0.06, lwd = 2, col = "#2a5d9f")
+  points(seq_len(k), tab$Accord_pct, pch = 19, cex = 1.3, col = "#2a5d9f")
+  text(seq_len(k), tab$Accord_pct, fmt(tab$Accord_pct), pos = 4, cex = 0.8, offset = 0.8)
+  mtext("Point : accord observé ; barres : IC exact ; pointillés : 90 % et 70 %", side = 1, line = 4.2, cex = 0.8)
+  invisible(dev.off())
+  # Graphique 3 : réponses de chaque évaluateur selon la valeur de la référence (erreurs de classement)
+  niv_n <- sort(unique(r0[!is.na(r0)])); niv_r <- sort(unique(unlist(lapply(X, function(x) x[!is.na(x)]))))
+  mat <- do.call(cbind, lapply(niv_n, function(nv) sapply(evs, function(e) {
+    r <- X[[e]][!is.na(r0) & r0 == nv & !is.na(X[[e]])]
+    100 * as.numeric(table(factor(r, levels = niv_r))) / max(length(r), 1) })))
+  colnames(mat) <- as.vector(outer(evs, niv_n, function(e, nv) paste0(e, "\n(réf. ", nv, ")")))
+  fig3 <- lire_png("repartition_evaluateurs.png", largeur = max(800, 90 * ncol(mat) + 350), hauteur = 560)
+  par(mar = c(7, 4.5, 3, 8))
+  pal <- unname(couleur_reponse(niv_r))
+  barplot(mat, col = pal, ylab = "Réponses (%)", ylim = c(0, 100), las = 2, cex.names = 0.8,
+          main = "Réponses de chaque évaluateur selon la valeur de la référence", cex.main = 0.95)
+  legend("topright", inset = c(-0.16, 0), xpd = TRUE, fill = pal, legend = niv_r, title = "Réponse", cex = 0.85, bty = "n")
+  invisible(dev.off())
+
   avert <- list("Kappa non pondéré. Pour des catégories ordinales, une version pondérée peut être préférable.",
                 "Le résultat dépend de la qualité de la référence : elle doit être établie indépendamment des évaluateurs (expert, étalon).",
                 "La valeur du Kappa dépend de la prévalence des catégories : examiner aussi l'accord observé et les matrices de confusion.")
@@ -622,7 +708,7 @@ cmd_kappa_reference <- function(d, p) {
        lignes = lignes,
        conclusion = sprintf("Satisfaisants : %s ; à améliorer : %s ; insuffisants : %s.",
                             grp("Satisfaisant"), grp("À améliorer"), grp("Insuffisant")),
-       tables = tables, figures = c(fig), avertissements = avert)
+       tables = tables, figures = c(fig, fig2, fig3), avertissements = avert)
 }
 
 cmd_kappa <- function(d, p) {
@@ -691,7 +777,7 @@ lancer_par_groupes <- function(d, p) {
     lignes <- c(lignes, sprintf("══════ %s = %s ══════", nom_g, lab), r$lignes, "")
     if (length(r$conclusion) && nzchar(r$conclusion)) concl <- c(concl, sprintf("[%s] %s", lab, r$conclusion))
     for (nm in names(r$tables)) {
-      nn <- paste0(lab, " — ", nm)
+      nn <- paste0(nom_g, " = ", lab, " — ", nm)
       tables[[nn]] <- r$tables[[nm]]
       if (nm %in% unlist(r$tables_libres)) libres <- c(libres, nn)
     }
