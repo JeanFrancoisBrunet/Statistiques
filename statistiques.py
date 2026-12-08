@@ -1351,23 +1351,31 @@ TEXTE_AIDE = """\
 Statistiques — aide
 
 Données :
+
 • Une série de mesures par colonne ; la première ligne contient les noms de colonnes.
-• Pour une analyse par groupes, utiliser une colonne de mesures et une colonne de groupes.
-• Séparateurs reconnus : tabulation, point-virgule, virgule, espace. Décimale : point ou virgule.
-• Les cases vides et les mentions NA sont traitées comme des valeurs manquantes.
+  Pour une analyse par groupes, utiliser une colonne de mesures et une colonne de groupes.
+  Séparateurs reconnus : tabulation, point-virgule, virgule, espace. Décimale : point ou virgule.
+  Les cases vides et les mentions NA sont traitées comme des valeurs manquantes.
+  Une saisie sans ligne de noms est possible si toutes les valeurs de la première ligne sont numériques.
+
 • Fichiers : txt, csv, tsv, dat, xlsx. Les options de lecture permettent de forcer le séparateur, la décimale ou la présence d'une ligne de noms.
+
 • « Effacer la saisie » vide la zone de saisie et aussi les données chargées. Un clic droit dans la zone de saisie (et dans la zone « Conclusions et commentaires » de l'onglet Rapport)
   propose Couper, Copier, Coller, Tout sélectionner et Tout effacer.
-• Une saisie sans ligne de noms est possible si toutes les valeurs de la première ligne sont numériques.
+
 • Pour un Kappa avec référence : soit une ligne par échantillon, une colonne de référence (reconnue automatiquement si son nom évoque une référence ou une norme)
   et une colonne par évaluateur ou par essai ; soit une ligne par évaluation (colonnes réponse, évaluateur, échantillon, essai, référence : format long, reconnu à ses noms de colonnes).
-• Équivalence (Tests) : test d'équivalence TOST à 1 échantillon (moyenne et cible), à 2 échantillons indépendants ou apparié ; l'utilisateur fixe la marge (symétrique ou limites asymétriques) sur la différence.
+
 • Kappa — évaluation par opérateur : avec une référence et plusieurs essais par opérateur, une ligne par pièce et une colonne par essai (A1, A2, A3, B1…), cocher « Évaluation par opérateur » ; 
   les colonnes sont regroupées par leur nom sans être fusionnées. Le résultat comprend les tableaux intra-opérateur, opérateur / norme, entre opérateurs, tous les opérateurs et la norme, la non-concordance
   (OK / NOK, NOK / OK, mixte),
   les Kappa de Fleiss (intra et entre opérateurs, avec Z et p-value) et cinq graphiques. Le format long de la feuille d'origine (une ligne par essai) doit d'abord être mis en colonnes.
+
 • Kappa — instrumentation d'attribut, méthode analytique : une ligne par pièce (valeur de référence connue, nombre d'acceptations sur n essais), nombre d'essais et limite(s) de tolérance ; 
   biais, répétabilité, courbe de performance et droite d'ajustement. La courbe est ajustée par maximum de vraisemblance ; Minitab ajuste une droite sur les scores normaux.
+
+• Équivalence (Tests) : test d'équivalence TOST à 1 échantillon (moyenne et cible), à 2 échantillons indépendants ou apparié ; l'utilisateur fixe la marge (symétrique ou limites asymétriques) sur la différence.
+
 • « Générer des données… » crée une variable aléatoire : tirage « aléatoire (random) » entre deux bornes, sans loi particulière, ou loi au choix 
   (normale, uniforme, Poisson, Student, Fisher, khi², binomiale, géométrique, hypergéométrique, exponentielle, gamma, logistique, Weibull, log-normale, bêta), avec les paramètres de la loi,
   le nombre de valeurs, le nom de la variable, le nombre de décimales et, si on le souhaite, une valeur d'initialisation pour retrouver exactement le même tirage. 
@@ -1382,66 +1390,89 @@ Organisation : les onglets sont regroupés (Description, Tests, Modélisation, Q
 
 
 Dates et groupes :
+
 • Une colonne dont toutes les valeurs sont des dates (JJ/MM/AAAA, AAAA-MM-JJ, avec ou sans heure hh:mm[:ss] ; les dates d'un fichier xlsx sont reconnues aussi) est de type « date » : 
   elle est affichée « (date) » dans le tableau et traitée comme un repère de temps, non comme un nombre.
+
 • « Analyser par groupe » (en haut de la fenêtre) : choisir une colonne de groupes (texte, nombre ou date par jour, mois ou année), puis éventuellement « Choisir les groupes… » pour ne garder que certains groupes.
   Toutes les analyses des onglets (descriptif, normalité, tests, ANOVA, capabilité, cartes, Gage R&R, khi², Kappa en deux colonnes ou avec colonne de référence) sont alors lancées groupe par groupe : 
   un bloc de résultats, des tableaux et des graphiques par groupe (le nom du groupe est inscrit en haut de chaque graphique).
   Chaque onglet d'analyse rappelle le groupe actif au-dessus des résultats ; « Changer le groupe… » y ouvre le même choix (réglage commun à tous les onglets).
   « — aucun — » ramène à l'analyse de l'ensemble des données. Un groupe où l'analyse est impossible (trop peu de valeurs, par exemple) est signalé et les autres groupes sont traités. 
-  Le Kappa en format long n'est pas découpé par groupe.
+
 • Cartes de contrôle : « Ordre des données » classe les points par date (ou par numéro d'ordre) et l'utilise comme étiquette de l'axe ; une colonne de dates est proposée par défaut quand elle existe.
 
 
 Décision statistique :
+
 • Le risque α (en haut de la fenêtre, 0,05 par défaut) est le seuil de décision de tous les tests. Chaque résultat rappelle H0 et H1, puis la règle :
   p-value ≥ α → H0 n'est pas rejetée ; p-value < α → H0 est rejetée au profit de H1. Les intervalles de confiance suivent le même risque (niveau 1 − α).
+
 • Pour un test de normalité (quel que soit le test), H0 est « la série suit une loi normale » : la normalité n'est validée que si la p-value est supérieure ou égale à α.
   De même, pour les contrôles de l'ANOVA (normalité des résidus, homogénéité des variances), H0 est l'hypothèse requise.
+
 • Le seuil de l'interaction de la R&R croisée (0,05 par défaut dans Minitab, 0,25 dans la norme AIAG) est un réglage propre à cette analyse.
 
 
 Analyses : 
+
 • Descriptif : effectif, moyenne, médiane, écart-type, variance, quartiles, extrêmes, Shapiro-Wilk.
+
 • Normalité : tests de Shapiro-Wilk, Anderson-Darling, Kolmogorov-Smirnov (Lilliefors), Cramér-von Mises, Jarque-Bera et Ryan-Joiner (Minitab) au choix, histogramme et droite de Henry, 
   pour une ou plusieurs séries à la fois (un graphique par série).
+
 • Test t (Student) : un échantillon, deux échantillons indépendants (Welch par défaut, Student si les variances sont supposées égales) ou appariés.
+
 • Test Z : un échantillon (moyenne comparée à une valeur de référence) ou deux échantillons (différence des moyennes), avec écart(s)-type(s) connu(s) de la population ; 
   hypothèse alternative bilatérale ou unilatérale.
+
 • Test de Poisson : un échantillon (taux comparé à un taux de référence) ou deux échantillons (rapport des taux) ; les données sont une colonne de comptages (avec la taille de chaque observation)
   ou des totaux saisis. Tests exacts de Poisson.
+
 • Estimation : intervalle de confiance d'une moyenne (loi normale si σ est connu, t de Student sinon) pour un niveau de confiance choisi, bilatéral ou unilatéral ; avec une marge d'erreur souhaitée,
   la taille d'échantillon nécessaire est calculée. Les données peuvent être une colonne ou un résumé saisi.
+
 • Identification de loi : ajuste plusieurs lois (normale, log-normale, exponentielle à 1 ou 2 paramètres, gamma, Weibull, logistique, log-logistique, valeurs extrêmes maximum et minimum, et les lois à 3 paramètres 
   log-normale, Weibull, gamma et log-logistique) à chaque série, avec le test d'Anderson-Darling (p-value par simulation),
   le critère AIC, les densités ajustées et les diagrammes de probabilité ; H0 : la série suit la loi testée.
+
 • Corrélation : coefficients de Pearson, Spearman ou Kendall pour toutes les paires de séries, avec p-value (H0 : pas de corrélation), intervalle de confiance (Pearson) et matrice graphique.
+
 • Régression : linéaire simple ou multiple, ou polynôme de degré 2 ou 3 pour une variable ; équation, R², analyse de variance, coefficients testés (H0 : coefficient nul), VIF, Durbin-Watson, 
   normalité des résidus, observations inhabituelles, graphiques d'ajustement (bandes de confiance et de prédiction) et de résidus.
+
 • Série chronologique : tendance linéaire, quadratique, exponentielle ou logistique (courbe en S), avec MAPE, MAD, MSD, test de tendance et prévisions (intervalles de prédiction pour les modèles linéaire,
   quadratique et exponentiel).
+
 • Puissance et taille d'échantillon (groupe Tests ; aucune donnée à charger) : pour un test t (1 échantillon, apparié, 2 échantillons), un test z, un test de 1 proportion (loi binomiale exacte),
   de 2 proportions ou une ANOVA à 1 facteur.
   Laisser vide une seule des trois cases « taille d'échantillon », « différence à détecter » et « puissance » : elle est calculée à partir des deux autres, avec le risque α et l'écart-type supposé
   (ou la proportion de référence).
   La puissance est la probabilité de mettre en évidence une différence réelle de la taille indiquée (puissance = 1 − β). Le résultat comprend la courbe de puissance : 
   puissance en fonction de la différence, pour plusieurs tailles d'échantillon (« Tailles à tracer » : liste facultative, séparée par des espaces).
+
 • Test F : compare les variances de deux séries (avec le test de Levene, plus robuste) et indique s'il faut préférer le test t de Student ou celui de Welch.
+
 • ANOVA : un facteur, colonnes = groupes ou format long ; taille d'effet η², contrôle des résidus, tests de Levene et de Fligner-Killeen, ANOVA de Welch et Kruskal-Wallis en alternative ; 
   comparaisons de Tukey si le test global est significatif (de Welch avec ajustement de Holm si les variances diffèrent).
+
 • ANOVA 2 facteurs : une colonne de mesures et deux colonnes de facteurs, avec ou sans interaction ; sommes des carrés ajustées (type III), taille d'effet η² partiel,
   moyennes par niveau et par combinaison, graphiques des effets principaux et de l'interaction, contrôle des résidus, comparaisons de Tukey des facteurs significatifs (plan équilibré).
+
 • ANOVA multi-facteurs (3 facteurs ou plus, jusqu'à 6) : une colonne de mesures et une colonne par facteur ; interactions au choix (aucune, jusqu'à l'ordre 2, ou toutes) ;
   mêmes sommes des carrés (type III), η² partiel, moyennes par niveau, graphiques des effets principaux et des interactions deux à deux, contrôle des résidus et Tukey (plan équilibré).
   Si certaines combinaisons de niveaux n'ont aucune mesure, les interactions d'ordre trop élevé sont retirées automatiquement (avec un avertissement).
+
 • Khi² : trois tests, avec données brutes (deux colonnes de catégories) ou tableau d'effectifs déjà compté :
   – indépendance de deux variables ; homogénéité de plusieurs populations (même calcul, interprétation différente) ; effectifs observés et théoriques, résidus, V de Cramér,
     correction de Yates et test exact de Fisher pour un tableau 2 × 2 ou si les effectifs théoriques sont trop petits ;
   – conformité à une répartition attendue (proportions saisies, égales par défaut) ou à une loi normale (classes équiprobables ; moyenne et écart-type estimés ou donnés).
+
 • Capabilité : Pp/Ppk à partir de l'écart-type global ; Cp/Cpk/Cm/Cmk si un écart-type intra-sous-groupe est fourni ou si une colonne de sous-groupes est choisie (écart-type intra poolé corrigé par c4, 
   écart-type inter par les étendues mobiles des moyennes, indices inter/intra, comme Minitab) ou si l'option « observations individuelles » est choisie (écart-type intra par les étendues mobiles). 
   PPM observés et attendus. Au moins une limite de spécification est requise.
-• Kappa (non pondéré : Cohen contre la référence, Fleiss entre essais ou entre opérateurs), quatre modes :
+
+• Kappa (non pondéré : Cohen contre la référence, Fleiss entre essais ou entre opérateurs), plusieurs modes :
   – deux évaluations : accord entre deux colonnes de catégories ;
   – référence (norme) : une colonne de référence et une colonne par évaluateur (ou par essai) ; le Kappa de chaque évaluateur contre la référence dit s'il est satisfaisant (> 0,75),
     à améliorer (0,40 à 0,75) ou insuffisant (< 0,40), avec l'accord en % et son intervalle de confiance, et l'accord des évaluateurs entre eux ;
@@ -1453,17 +1484,21 @@ Analyses :
   Le Kappa contre la référence est celui de Cohen sur les essais cumulés ; Minitab utilise un Kappa de Fleiss avec standard connu, aux valeurs un peu différentes (écart accepté dans le protocole de validation).
   Les graphiques de répartition des réponses affichent OK en vert et NOK en rouge.
   Interprétation selon l'échelle de Landis et Koch (1977) ; repères AIAG (MSA) pour les systèmes de mesure.
+
 • Cartes de contrôle aux attributs (Qualité) : carte p (proportion d'unités défectueuses), carte np (nombre d'unités défectueuses), carte c (nombre de défauts par unité de contrôle de taille constante) 
   et carte u (défauts par unité), avec des effectifs d'inspection variables (limites variables, sauf carte c) et, au choix, une colonne de phases ou un numéro de point à partir duquel commence la phase « Après » 
   (limites calculées séparément dans chaque phase).
+
 • Graphiques : histogramme (courbe normale facultative), secteurs, barres, bulles, nuage de points (droite d'ajustement), valeurs individuelles, intervalles, boîtes à moustaches et diagramme de probabilité 
  (normale ou autre loi, avec limites de confiance ponctuelles au niveau 1 − α, comme Minitab ; la droite de Henry de l'onglet Normalité les porte aussi) ; un graphique par groupe avec « Analyser par groupe ».
+
 • Cartes de contrôle : X-barre/R, X-barre/S et valeurs individuelles/étendues mobiles (I-MR) ; le choix automatique retient I-MR pour des valeurs seules, X-barre/R de 2 à 7 valeurs
   par sous-groupe et X-barre/S à partir de 8. Données : une ligne par sous-groupe (une colonne par valeur) ou une colonne de mesures et une colonne qui désigne le sous-groupe ;
   des sous-groupes de tailles différentes donnent des limites variables. Limites calculées d'après les données (3 écarts-types), 8 tests de causes spéciales au choix (1 à 4 par défaut),
   écart-type intra-sous-groupe estimé, utilisable dans l'onglet Capabilité.
   Avant / Après : une colonne de phases, ou un numéro de point de rupture, calcule les limites séparément dans chaque phase et les trace en escalier.
   Plusieurs colonnes de mesures peuvent être sélectionnées à la fois : une carte par variable, dont le nom figure dans le titre de chaque graphique.
+
 • Gage R&R, conventions de Minitab par défaut (à vérifier dans les résultats, qui les rappellent) :
   – croisée : pièces × opérateurs × répétitions, une ligne par mesure, plan équilibré ; méthode ANOVA, interaction retirée si sa p-value dépasse 0,05 (AIAG : 0,25), composantes de variance,
     % contribution, % variation d'étude (L = 6), % tolérance si la tolérance est donnée, nombre de catégories distinctes (au minimum 1, comme Minitab) ; moins de 10 % acceptable, 10 à 30 % acceptable sous conditions, 
@@ -1475,15 +1510,23 @@ Analyses :
 
 
 Projet et rapport (onglet Rapport) :
+
 • Chaque analyse calculée est conservée dans le journal de l'onglet Rapport.
+
 • « Enregistrer le projet » sauvegarde les données, tous les résultats (texte, tableaux, graphiques) et les réglages des onglets dans un fichier .statproj ; 
   « Ouvrir un projet » reprend le travail où il s'était arrêté.
+
 • « Générer le rapport PDF » produit un rapport de synthèse : titre, auteur, conclusions saisies (clic droit pour coller un texte), synthèse des analyses cochées, description des données, puis le détail de chaque analyse.
+
 • Les analyses du journal se cochent, se revoient par double-clic et se réordonnent avec ▲ ▼ ; le rapport suit l'ordre du journal et indique, pour chaque analyse, l'onglet d'origine et les variables utilisées.
+
 • Le rapport décrit les données actuellement chargées ; chaque analyse porte sur les données au moment du calcul.
 
+
 Précautions :
+
 • Vérifier l'indépendance des observations, la stabilité du procédé (la normalité) et les unités avant toute décision.
+
 • Les PPM reposent sur une loi normale ajustée : ils sont indicatifs.
 """
 
