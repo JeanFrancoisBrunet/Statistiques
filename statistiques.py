@@ -24,8 +24,9 @@
 #                   Lancement : python statistiques.py   (ou statistiques.exe une fois empaqueté avec PyInstaller)
 #  Lancement   : python3 statistiques.py
 #  Le bot Telegram importe ce module : tkinter n'est chargé que pour l'interface.
-#  Auteur : Jean-François BRUNET – JFBConseils – Novembre 2026
-#  Rev.   : Décembre 2026 (protocole de validation) ; 
+#  Auteur  : Jean-François BRUNET – JFBConseils – Novembre 2026
+#  Version : 0.10
+#  Rev.    : Décembre 2026 (protocole de validation) ; 
 # =============================================================================
 
 import atexit
@@ -372,6 +373,14 @@ class Donnees:
         self.types = types                # dict nom -> "num" | "txt"
         self.avertissements = list(avertissements or [])
         self.source = source
+        self.decimales = {}               # dict nom -> nombre de décimales à afficher (colonnes numériques) ; absent = affichage libre
+
+    def texte_valeur(self, nom, v, chiffres=15):
+        """Valeur numérique affichée avec le nombre de décimales de sa colonne (3 → 4,000), sinon au plus court."""
+        dec = self.decimales.get(nom)
+        if dec is not None and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            return f"{v:.{dec}f}".replace(".", ",")
+        return fmt_nombre(v, chiffres)
 
     @property
     def noms(self):
@@ -432,7 +441,7 @@ class Donnees:
         cols = [self.colonnes[k] for k in self.noms]
         return [[(c[i] if i < len(c) else None) for c in cols] for i in range(n)]
 
-    def ajouter_colonne(self, nom, valeurs, type_="num"):
+    def ajouter_colonne(self, nom, valeurs, type_="num", decimales=None):
         """Ajoute une colonne ; le nom est rendu unique. Retourne le nom effectivement utilisé."""
         base = _nom_propre(nom) or "Serie"
         n, k = base, 2
@@ -441,6 +450,8 @@ class Donnees:
             k += 1
         self.colonnes[n] = list(valeurs)
         self.types[n] = type_
+        if decimales is not None and type_ == "num":
+            self.decimales[n] = max(0, min(10, int(decimales)))
         return n
 
     def supprimer_colonnes(self, noms):
@@ -448,10 +459,12 @@ class Donnees:
         for n in noms:
             self.colonnes.pop(n, None)
             self.types.pop(n, None)
+            self.decimales.pop(n, None)
 
     def vers_dict(self):
         return {"colonnes": self.colonnes, "types": self.types,
-                "avertissements": self.avertissements, "source": self.source}
+                "avertissements": self.avertissements, "source": self.source,
+                "decimales": {k: v for k, v in self.decimales.items() if k in self.colonnes}}
 
     @classmethod
     def depuis_dict(cls, d):
@@ -480,7 +493,13 @@ class Donnees:
             raise invalide
         avert = d.get("avertissements")
         avert = [a for a in avert if isinstance(a, str)] if isinstance(avert, list) else []
-        return cls(colonnes, types, avert, str(d.get("source") or "projet"))
+        res = cls(colonnes, types, avert, str(d.get("source") or "projet"))
+        dec = d.get("decimales")
+        if isinstance(dec, dict):                                   # facultatif (projets anciens : absent)
+            for k, v in dec.items():
+                if k in colonnes and types.get(k) == "num" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10:
+                    res.decimales[k] = v
+        return res
 
     def resume_rapport(self):
         """Description des données pour le rapport PDF."""
@@ -501,10 +520,14 @@ class Donnees:
         sortie = []
         sortie.append(";".join(self.noms))
         dates = [self.types[n] == "date" for n in self.noms]
+        noms = self.noms
         for ligne in self.lignes():
-            sortie.append(";".join("" if v is None else (fmt_nombre(v, 15) if isinstance(v, float) else (date_affichee(v) if dt else str(v)))
-                                   for v, dt in zip(ligne, dates)))
+            sortie.append(";".join("" if v is None else (self.texte_valeur(n, v) if isinstance(v, float) else (date_affichee(v) if dt else str(v)))
+                                   for n, v, dt in zip(noms, ligne, dates)))
         return "\n".join(sortie) + "\n"
+
+
+RE_DECIMALES = re.compile(r"^[+-]?\d*[.,](\d+)$")
 
 
 def lire_texte(texte, sep="auto", dec="auto", entete="auto"):
@@ -583,7 +606,13 @@ def lire_texte(texte, sep="auto", dec="auto", entete="auto"):
                 avert.append(f"Colonne « {nom} » : valeurs non numériques ({', '.join(mauvais)}…) — colonne traitée comme du texte.")
     if not colonnes:
         raise ErreurStat("Aucune colonne exploitable.")
-    return Donnees(colonnes, types, avert)
+    res = Donnees(colonnes, types, avert)
+    for j, nom in enumerate(propres):                 # décimales saisies conservées à l'affichage (3,500 reste 3,500)
+        if types.get(nom) == "num":
+            nb = [len(m.group(1)) for r in corps if j < len(r) for m in [RE_DECIMALES.match(r[j].strip())] if m]
+            if nb and max(nb) > 0:
+                res.decimales[nom] = min(10, max(nb))
+    return res
 
 
 def lire_fichier(chemin, sep="auto", dec="auto", entete="auto"):
@@ -1153,7 +1182,7 @@ class Etude:
         self.donnees = lire_fichier(chemin, **kw)
         return self.donnees
 
-    def generer(self, nom, valeurs, remplacer=False):
+    def generer(self, nom, valeurs, remplacer=False, decimales=None):
         """Ajoute une variable numérique aux données (ou, avec remplacer, repart de zéro).
         Retourne le nom effectivement utilisé (rendu unique si besoin)."""
         nom = _nom_propre(nom)
@@ -1161,7 +1190,7 @@ class Etude:
             raise ErreurStat("Donner un nom à la variable.")
         if remplacer or self.donnees is None:
             self.donnees = Donnees({}, {}, source="données générées")
-        return self.donnees.ajouter_colonne(nom, valeurs)
+        return self.donnees.ajouter_colonne(nom, valeurs, decimales=decimales)
 
     def generer_loi(self, loi, parametres, n, decimales=3, graine=None):
         """Valeurs aléatoires d'une loi quelconque de LOIS_GENERATION (tirées par R) ; retourne la liste des valeurs."""
@@ -1379,7 +1408,8 @@ Données :
 • « Générer des données… » crée une variable aléatoire : tirage « aléatoire (random) » entre deux bornes, sans loi particulière, ou loi au choix 
   (normale, uniforme, Poisson, Student, Fisher, khi², binomiale, géométrique, hypergéométrique, exponentielle, gamma, logistique, Weibull, log-normale, bêta), avec les paramètres de la loi,
   le nombre de valeurs, le nom de la variable, le nombre de décimales et, si on le souhaite, une valeur d'initialisation pour retrouver exactement le même tirage. 
-  La variable s'ajoute aux données chargées, ou les remplace si on le demande.
+  La variable s'ajoute aux données chargées, ou les remplace si on le demande. Le nombre de décimales choisi est toujours affiché (3 décimales : 4,000), 
+  y compris pour les lois à valeurs entières (Poisson, binomiale, géométrique, hypergéométrique) dont les valeurs restent des entiers ; il est conservé à l'export CSV et dans le projet.
 
 
 Organisation : les onglets sont regroupés (Description, Tests, Modélisation, Qualité, Graphiques) ; l'onglet Illustrations affiche les images de référence (PNG) du dossier « illustrations », 
@@ -1832,7 +1862,8 @@ class DialogueGeneration:
                     valeurs = self.app.etude.generer_loi(code, val, self.v_n.get(), self.v_dec.get(), self.v_graine.get())
                 finally:
                     self.win.configure(cursor="")
-            nom = self.app.etude.generer(self.v_nom.get(), valeurs, remplacer=self.v_rempl.get())
+            dec = _entier_borne(self.v_dec.get(), "Nombre de décimales", 0, 10)
+            nom = self.app.etude.generer(self.v_nom.get(), valeurs, remplacer=self.v_rempl.get(), decimales=dec)
         except ErreurStat as e:
             messagebox.showerror(TITRE, str(e), parent=self.win)
             return
@@ -2656,7 +2687,7 @@ class Application:
             arbre.column(n, width=130 if d.types[n] == "date" else 110, anchor="e" if d.types[n] == "num" else "w", stretch=False)
         dates = [d.types[n] == "date" for n in d.noms]
         for ligne in d.lignes(500):
-            arbre.insert("", "end", values=[("" if v is None else (date_affichee(v) if dt else fmt_nombre(v, 10))) for v, dt in zip(ligne, dates)])
+            arbre.insert("", "end", values=[("" if v is None else (date_affichee(v) if dt else d.texte_valeur(n, v, 10))) for n, v, dt in zip(d.noms, ligne, dates)])
         self._maj_choix()
         msg = d.resume()
         if d.avertissements:

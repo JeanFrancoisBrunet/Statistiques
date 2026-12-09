@@ -578,7 +578,7 @@ ui <- fluidPage(
 )
 
 server <- function(input, output, session) {
-  state <- reactiveValues(data = NULL, dates = character(0), project_id = NULL, project_name = NULL, status = "Aucune donnée chargée.")
+  state <- reactiveValues(data = NULL, dates = character(0), dec = list(), project_id = NULL, project_name = NULL, status = "Aucune donnée chargée.")
 
   parse_pasted <- function(txt) {
     if (is.null(txt) || !nzchar(trimws(txt))) stop("Saisissez des données avant de charger.")
@@ -597,6 +597,7 @@ server <- function(input, output, session) {
 
   charger_donnees <- function(d) {
     state$data <- d
+    state$dec <- list()                       # décimales d'affichage des variables générées (réinitialisées à chaque chargement)
       state$status <- sprintf("%d ligne(s), %d colonne(s) chargée(s).", nrow(d), ncol(d))
       numeric_names <- names(d)[vapply(d, is.numeric, logical(1))]
       updateSelectInput(session, "grp_col", choices = c("— aucun —" = "", names(d)), selected = "")
@@ -701,7 +702,10 @@ server <- function(input, output, session) {
     req(state$data)
     aff <- state$data
     for (nm in intersect(state$dates, names(aff))) aff[[nm]] <- date_affichee(aff[[nm]])
-    datatable(aff, options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE)
+    dt <- datatable(aff, options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE)
+    for (nm in intersect(names(state$dec), names(aff)))       # nombre de décimales choisi à la génération : 3 → 4,000
+      if (is.numeric(aff[[nm]])) dt <- formatRound(dt, nm, digits = state$dec[[nm]], mark = "", dec.mark = ",")
+    dt
   })
 
   # ---- Analyses calculées par le moteur partagé (cli_statistique.R) ----
@@ -897,7 +901,10 @@ server <- function(input, output, session) {
         n0 <- nrow(d); length(v) <- max(n0, length(v)); d <- d[seq_len(length(v)), , drop = FALSE]; d[[nom]] <- v
         rownames(d) <- NULL
       } else names(d) <- nom
+      dec0 <- if (isTRUE(input$g_rempl)) list() else state$dec
       charger_donnees(d)
+      dd <- suppressWarnings(as.integer(input$g_dec)); if (is.na(dd)) dd <- 3L
+      state$dec <- c(dec0, stats::setNames(list(max(0L, min(10L, dd))), nom))
       state$status <- paste(sprintf("Variable « %s » générée (%d valeurs).", nom, length(unlist(r$valeurs))), state$status)
       updateTextInput(session, "g_nom", value = paste0("Serie_", ncol(d) + 1))
       showNotification(sprintf("%d valeur(s) générée(s) : variable « %s ».", length(unlist(r$valeurs)), nom), type = "message")
