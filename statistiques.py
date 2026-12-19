@@ -32,6 +32,7 @@
 import atexit
 import csv
 import datetime
+import html
 import json
 import math
 import os
@@ -441,11 +442,34 @@ class Donnees:
         cols = [self.colonnes[k] for k in self.noms]
         return [[(c[i] if i < len(c) else None) for c in cols] for i in range(n)]
 
+    def nom_pris(self, nom):
+        """Vrai si une colonne porte déjà ce nom (majuscules et minuscules confondues : « serie_1 » et « Serie_1 » prêtent à confusion)."""
+        cle = _nom_propre(nom).casefold()
+        return any(n.casefold() == cle for n in self.colonnes)
+
+    def nom_existant(self, nom):
+        """Nom réel de la colonne portant ce nom (majuscules et minuscules confondues), ou None."""
+        cle = _nom_propre(nom).casefold()
+        return next((n for n in self.colonnes if n.casefold() == cle), None)
+
+    def remplacer_colonne(self, nom, valeurs, type_="num", decimales=None):
+        """Remplace le contenu d'une colonne existante, sans toucher aux autres ni à sa place. Retourne son nom."""
+        n = self.nom_existant(nom)
+        if n is None:
+            raise ErreurStat(f"La variable « {nom} » n'existe pas.")
+        self.colonnes[n] = list(valeurs)
+        self.types[n] = type_
+        if decimales is not None and type_ == "num":
+            self.decimales[n] = max(0, min(10, int(decimales)))
+        else:
+            self.decimales.pop(n, None)
+        return n
+
     def ajouter_colonne(self, nom, valeurs, type_="num", decimales=None):
         """Ajoute une colonne ; le nom est rendu unique. Retourne le nom effectivement utilisé."""
         base = _nom_propre(nom) or "Serie"
         n, k = base, 2
-        while n in self.colonnes:
+        while self.nom_pris(n):
             n = f"{base}_{k}"
             k += 1
         self.colonnes[n] = list(valeurs)
@@ -820,6 +844,113 @@ def _liste(v):
     return [v]
 
 
+def tableau_html(cols, rows, entetes=None, libre=False):
+    """Tableau HTML à bordures (collage dans Writer : tableau)."""
+    esc = html.escape
+    ent = entetes or [str(c) if libre else libelle(c) for c in cols]
+    out = ['<table border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse">',
+           "<tr>" + "".join(f"<th>{esc(str(c))}</th>" for c in ent) + "</tr>"]
+    for r in rows:
+        out.append("<tr>" + "".join(f'<td align="{"left" if j == 0 else "right"}">{esc(fmt_cellule(c, v))}</td>'
+                                    for j, (c, v) in enumerate(zip(cols, r))) + "</tr>")
+    out.append("</table>")
+    return "\n".join(out)
+
+
+def document_html(corps):
+    return ('<html><head><meta charset="utf-8"></head><body style="font-family:sans-serif">\n' + corps + "\n</body></html>")
+
+
+def _copier_html_windows(root, texte, contenu_html):
+    """Presse-papiers Windows : format « HTML Format » (Writer, Word, LibreOffice reçoivent des tableaux) + texte brut. True si réussi."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+        u32.OpenClipboard.argtypes = [wintypes.HWND]
+        u32.OpenClipboard.restype = wintypes.BOOL
+        u32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+        u32.RegisterClipboardFormatW.restype = wintypes.UINT
+        u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        u32.SetClipboardData.restype = wintypes.HANDLE
+        k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        k32.GlobalAlloc.restype = wintypes.HGLOBAL
+        k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+
+        corps = contenu_html
+        if "<body" in corps:
+            debut_frag = corps.index(">", corps.index("<body")) + 1
+            fin_frag = corps.rindex("</body>") if "</body>" in corps else len(corps)
+            corps = corps[debut_frag:fin_frag]
+        entete = ("Version:0.9\r\nStartHTML:{:010d}\r\nEndHTML:{:010d}\r\nStartFragment:{:010d}\r\nEndFragment:{:010d}\r\n")
+        pre = "<html><body>\r\n<!--StartFragment-->"
+        post = "<!--EndFragment-->\r\n</body></html>"
+        n_ent = len(entete.format(0, 0, 0, 0).encode("ascii"))
+        b_pre, b_corps, b_post = pre.encode("utf-8"), corps.encode("utf-8"), post.encode("utf-8")
+        sh = n_ent
+        sf = sh + len(b_pre)
+        ef = sf + len(b_corps)
+        eh = ef + len(b_post)
+        donnees = entete.format(sh, eh, sf, ef).encode("ascii") + b_pre + b_corps + b_post + b"\0"
+
+        def global_(octets, ):
+            h = k32.GlobalAlloc(0x0002, len(octets))          # GMEM_MOVEABLE
+            p = k32.GlobalLock(h)
+            ctypes.memmove(p, octets, len(octets))
+            k32.GlobalUnlock(h)
+            return h
+
+        fmt_html = u32.RegisterClipboardFormatW("HTML Format")
+        brut = (texte + "\r\n").replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+        ouvert = False
+        for _ in range(10):                                    # le presse-papiers peut être occupé un instant
+            if u32.OpenClipboard(None):
+                ouvert = True
+                break
+            time.sleep(0.05)
+        if not ouvert:
+            return False
+        try:
+            u32.EmptyClipboard()
+            u32.SetClipboardData(fmt_html, global_(donnees))
+            u32.SetClipboardData(13, global_(brut))            # CF_UNICODETEXT
+        finally:
+            u32.CloseClipboard()
+        return True
+    except Exception:
+        return False
+
+
+def copier_presse_papiers(root, texte, contenu_html=None):
+    """Copie dans le presse-papiers : en HTML si possible (xclip ou wl-copy : Writer reçoit des tableaux), sinon en texte.
+    Retourne « html » ou « texte »."""
+    if contenu_html is not None and EST_WINDOWS:
+        if _copier_html_windows(root, texte, contenu_html):
+            return "html"
+    elif contenu_html is not None:
+        wayland = os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+        outils = [["wl-copy", "--type", "text/html"], ["xclip", "-selection", "clipboard", "-t", "text/html"]]
+        if not wayland:
+            outils.reverse()
+        for cmd in outils:
+            if shutil.which(cmd[0]):
+                try:
+                    pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    pr.stdin.write(contenu_html.encode("utf-8"))
+                    pr.stdin.close()
+                    time.sleep(0.15)
+                    if pr.poll() in (None, 0):
+                        return "html"
+                except Exception:
+                    pass
+    root.clipboard_clear()
+    root.clipboard_append(texte + "\n")
+    root.update()                          # le contenu reste disponible après la fermeture éventuelle de la fenêtre
+    return "texte"
+
+
 class Resultat:
     """Résultat d'une analyse R : titre, lignes de texte, tableaux, figures PNG, remarques."""
 
@@ -877,6 +1008,19 @@ class Resultat:
             lignes += ["\t".join(cellule(v) for v in r) for r in rows]
             blocs.append("\n".join(lignes))
         return "\n\n".join(blocs)
+
+    def html(self):
+        """Résultat en HTML : titre, lignes, tableaux, remarques (collage dans Writer)."""
+        esc = html.escape
+        out = []
+        if self.titre:
+            out.append(f"<h2>{esc(self.titre)}</h2>")
+        out += [f"<p>{esc(l)}</p>" if l.strip() else "" for l in self.lignes]
+        for nom, (cols, rows) in self.tables.items():
+            out.append(f"<h3>{esc(libelle(nom))}</h3>")
+            out.append(tableau_html(cols, rows, libre=nom in self.libres))
+        out += [f"<p><i>Remarque : {esc(a)}</i></p>" for a in self.avertissements]
+        return document_html("\n".join(out))
 
     def variables_texte(self):
         """Noms des variables analysées, sur une ligne (journal du rapport)."""
@@ -1178,18 +1322,36 @@ class Etude:
         self.donnees = lire_texte(texte, **kw)
         return self.donnees
 
+    def supprimer_series(self, noms):
+        """Retire des séries (colonnes) du jeu de données ; sans colonne restante, il n'y a plus de données. Retourne les noms retirés."""
+        d = self.donnees
+        if d is None:
+            raise ErreurStat("Aucune donnée chargée.")
+        a_retirer = [n for n in noms if n in d.colonnes]
+        if not a_retirer:
+            raise ErreurStat("Choisir au moins une série à supprimer.")
+        d.supprimer_colonnes(a_retirer)
+        if not d.colonnes:
+            self.donnees = None
+        if self.groupe and self.groupe.get("colonne") in a_retirer:
+            self.groupe = None
+        return a_retirer
+
     def charger_fichier(self, chemin, **kw):
         self.donnees = lire_fichier(chemin, **kw)
         return self.donnees
 
     def generer(self, nom, valeurs, remplacer=False, decimales=None):
-        """Ajoute une variable numérique aux données (ou, avec remplacer, repart de zéro).
+        """Ajoute une variable numérique aux données. Avec remplacer, la série existante du même nom est remplacée
+        (les autres séries sont conservées) ; sans série de ce nom, la variable est ajoutée.
         Retourne le nom effectivement utilisé (rendu unique si besoin)."""
         nom = _nom_propre(nom)
         if not nom:
             raise ErreurStat("Donner un nom à la variable.")
-        if remplacer or self.donnees is None:
+        if self.donnees is None:
             self.donnees = Donnees({}, {}, source="données générées")
+        if remplacer and self.donnees.nom_pris(nom):
+            return self.donnees.remplacer_colonne(nom, valeurs, decimales=decimales)
         return self.donnees.ajouter_colonne(nom, valeurs, decimales=decimales)
 
     def generer_loi(self, loi, parametres, n, decimales=3, graine=None):
@@ -1389,6 +1551,9 @@ Données :
 
 • Fichiers : txt, csv, tsv, dat, xlsx. Les options de lecture permettent de forcer le séparateur, la décimale ou la présence d'une ligne de noms.
 
+• « Reset » remet tout à zéro après confirmation : données, zone de saisie, résultats de tous les onglets, journal des analyses, titre et conclusions du rapport (l'auteur du rapport est conservé).
+• « Supprimer des séries… » ouvre la liste des séries chargées : on en choisit une ou plusieurs, qui sont retirées des données (les résultats déjà calculés restent dans le journal).
+• Générer des données : si le nom de la variable existe déjà (série saisie ou importée), le programme propose un nom libre (Serie_1_2…) avant de générer, sauf si « Remplacer la série du même nom » est cochée : cette série est alors remplacée à sa place, les autres restent ; la comparaison ignore les majuscules.
 • « Effacer la saisie » vide la zone de saisie et aussi les données chargées. Un clic droit dans la zone de saisie (et dans la zone « Conclusions et commentaires » de l'onglet Rapport)
   propose Couper, Copier, Coller, Tout sélectionner et Tout effacer.
 
@@ -1408,7 +1573,7 @@ Données :
 • « Générer des données… » crée une variable aléatoire : tirage « aléatoire (random) » entre deux bornes, sans loi particulière, ou loi au choix 
   (normale, uniforme, Poisson, Student, Fisher, khi², binomiale, géométrique, hypergéométrique, exponentielle, gamma, logistique, Weibull, log-normale, bêta), avec les paramètres de la loi,
   le nombre de valeurs, le nom de la variable, le nombre de décimales et, si on le souhaite, une valeur d'initialisation pour retrouver exactement le même tirage. 
-  La variable s'ajoute aux données chargées, ou les remplace si on le demande. Le nombre de décimales choisi est toujours affiché (3 décimales : 4,000), 
+  La variable s'ajoute aux données chargées ; en cochant « Remplacer la série du même nom », seule la série de ce nom est remplacée (les autres séries sont conservées). Le nombre de décimales choisi est toujours affiché (3 décimales : 4,000), 
   y compris pour les lois à valeurs entières (Poisson, binomiale, géométrique, hypergéométrique) dont les valeurs restent des entiers ; il est conservé à l'export CSV et dans le projet.
 
 
@@ -1435,6 +1600,9 @@ Dates et groupes :
 
 Décision statistique :
 
+• Copier un résultat, dans tous les onglets d'analyse : « Copier le résultat » copie le texte (titre, lignes, tableaux, remarques) ; « Copier pour Writer (tableaux) » copie le titre, les lignes et de vrais tableaux,
+  à coller dans Writer ou Word (Ctrl+V ; sous Linux, l'outil xclip ou wl-clipboard est nécessaire, sinon le résultat est copié en texte) ; « Copier les tableaux (tableur) » copie les seuls tableaux, nombres à pleine précision
+  et virgule décimale, pour Calc ou Excel. Les graphiques se copient avec le bouton « Copier » de leur visionneuse.
 • Le risque α (en haut de la fenêtre, 0,05 par défaut) est le seuil de décision de tous les tests. Chaque résultat rappelle H0 et H1, puis la règle :
   p-value ≥ α → H0 n'est pas rejetée ; p-value < α → H0 est rejetée au profit de H1. Les intervalles de confiance suivent le même risque (niveau 1 − α).
 
@@ -1804,7 +1972,7 @@ class DialogueGeneration:
         ttk.Label(cadre, text="Valeur d'initialisation (facultatif)").grid(row=5, column=2, columnspan=2, sticky="e", padx=(8, 4), pady=(10, 4))
         ttk.Entry(cadre, textvariable=self.v_graine, width=10).grid(row=5, column=4, sticky="w", pady=(10, 4))
         ttk.Label(cadre, text="Une même valeur d'initialisation redonne exactement le même tirage.", foreground="#666666").grid(row=6, column=0, columnspan=5, sticky="w", padx=4)
-        ttk.Checkbutton(cadre, text="Remplacer les données actuelles (sinon la variable est ajoutée)", variable=self.v_rempl).grid(row=7, column=0, columnspan=5, sticky="w", padx=4, pady=(8, 4))
+        ttk.Checkbutton(cadre, text="Remplacer la série du même nom si elle existe (les autres séries sont conservées)", variable=self.v_rempl).grid(row=7, column=0, columnspan=5, sticky="w", padx=4, pady=(8, 4))
 
         barre = ttk.Frame(cadre)
         barre.grid(row=8, column=0, columnspan=5, sticky="e", pady=(8, 0))
@@ -1848,6 +2016,14 @@ class DialogueGeneration:
 
     def generer(self):
         from tkinter import messagebox
+        nom_saisi = _nom_propre(self.v_nom.get())
+        d = self.app.etude.donnees
+        if nom_saisi and d is not None and not self.v_rempl.get() and d.nom_pris(nom_saisi):
+            libre = self.app.nom_libre(nom_saisi)
+            if not messagebox.askyesno(TITRE, f"Une variable nommée « {nom_saisi} » existe déjà.\n\n"
+                                              f"Générer la série sous le nom « {libre} » ?", parent=self.win):
+                return
+            self.v_nom.set(libre)
         try:
             _, code, params, _ = self._loi()
             val = {cle: self._nombre(self.v_params[k].get(), f"« {lib} »") for k, (cle, lib, _) in enumerate(params)}
@@ -1863,13 +2039,67 @@ class DialogueGeneration:
                 finally:
                     self.win.configure(cursor="")
             dec = _entier_borne(self.v_dec.get(), "Nombre de décimales", 0, 10)
+            d0 = self.app.etude.donnees
+            remplacee = bool(self.v_rempl.get() and d0 is not None and d0.nom_pris(self.v_nom.get()))
             nom = self.app.etude.generer(self.v_nom.get(), valeurs, remplacer=self.v_rempl.get(), decimales=dec)
         except ErreurStat as e:
             messagebox.showerror(TITRE, str(e), parent=self.win)
             return
-        self.app.donnees_generees(nom, len(valeurs))
+        self.app.donnees_generees(nom, len(valeurs), remplacee)
         self.v_nom.set(self.app.nom_variable_suivant())
         self.v_rempl.set(False)
+
+
+class DialogueSuppression:
+    """Fenêtre de choix des séries (colonnes) à supprimer du jeu de données."""
+
+    def __init__(self, app):
+        import tkinter as tk
+        from tkinter import ttk
+        self.app = app
+        d = app.etude.donnees
+        self.noms = d.noms
+        self.win = tk.Toplevel(app.root)
+        self.win.title(f"{TITRE} — supprimer des séries")
+        self.win.transient(app.root)
+        self.win.resizable(False, False)
+        cadre = ttk.Frame(self.win, padding=12)
+        cadre.pack(fill="both", expand=True)
+        ttk.Label(cadre, text="Choisir la ou les séries à supprimer (Ctrl ou Maj pour en choisir plusieurs) :").pack(anchor="w")
+        zone = ttk.Frame(cadre)
+        zone.pack(fill="both", expand=True, pady=6)
+        self.lb = tk.Listbox(zone, selectmode="extended", height=min(12, max(4, len(self.noms))), width=44, exportselection=False)
+        sy = ttk.Scrollbar(zone, orient="vertical", command=self.lb.yview)
+        self.lb.configure(yscrollcommand=sy.set)
+        sy.pack(side="right", fill="y")
+        self.lb.pack(side="left", fill="both", expand=True)
+        for n in self.noms:
+            self.lb.insert("end", f"{n}  ({ {'num': 'numérique', 'date': 'date'}.get(d.types[n], 'texte') }, {sum(1 for v in d.colonnes[n] if v is not None)} valeur(s))")
+        boutons = ttk.Frame(cadre)
+        boutons.pack(fill="x", pady=(6, 0))
+        ttk.Button(boutons, text="Annuler", command=self.win.destroy).pack(side="right", padx=(6, 0))
+        ttk.Button(boutons, text="Supprimer la sélection", command=self.supprimer).pack(side="right")
+        self.win.bind("<Escape>", lambda e: self.win.destroy())
+        self.win.grab_set()
+        self.lb.focus_set()
+
+    def supprimer(self):
+        from tkinter import messagebox
+        choix = [self.noms[i] for i in self.lb.curselection()]
+        if not choix:
+            messagebox.showinfo(TITRE, "Sélectionner d'abord au moins une série.", parent=self.win)
+            return
+        liste = "\n".join("• " + n for n in choix[:10]) + (f"\n… (+ {len(choix) - 10})" if len(choix) > 10 else "")
+        if not messagebox.askokcancel(TITRE, f"Supprimer {'cette série' if len(choix) == 1 else 'ces ' + str(len(choix)) + ' séries'} des données ?\n\n{liste}\n\n"
+                                             "Les résultats déjà calculés restent dans le journal.", parent=self.win):
+            return
+        try:
+            retirees = self.app.etude.supprimer_series(choix)
+        except ErreurStat as e:
+            messagebox.showerror(TITRE, str(e), parent=self.win)
+            return
+        self.win.destroy()
+        self.app.series_supprimees(retirees)
 
 
 class EntreeJournal:
@@ -1896,6 +2126,7 @@ class ZoneResultat:
         barre.pack(fill="x", pady=(6, 2))
         ttk.Button(barre, text="Enregistrer le résultat…", command=self.enregistrer).pack(side="left")
         ttk.Button(barre, text="Copier le résultat", command=self.copier).pack(side="left", padx=(8, 0))
+        ttk.Button(barre, text="Copier pour Writer (tableaux)", command=self.copier_writer).pack(side="left", padx=(8, 0))
         ttk.Button(barre, text="Copier les tableaux (tableur)", command=lambda: self.copier(True)).pack(side="left", padx=(8, 0))
         ttk.Button(barre, text="Graphiques en plein écran…", command=self.agrandir).pack(side="left", padx=8)
         if ILLUSTRATION_ONGLET.get(nom):
@@ -2058,6 +2289,17 @@ class ZoneResultat:
         self._vers_presse_papiers(contenu + "\n")
         self.app.statut(("Tableaux copiés (à coller dans un tableur)" if tableur else "Résultat copié dans le presse-papiers")
                         + " : Ctrl+V pour coller.")
+
+    def copier_writer(self):
+        """Titre, lignes et tableaux du résultat (HTML) : Writer ou Word reçoivent de vrais tableaux."""
+        from tkinter import messagebox
+        res = self.resultat
+        if res is None:
+            messagebox.showinfo(TITRE, "Aucun résultat à copier.")
+            return
+        forme = copier_presse_papiers(self.app.root, res.texte(), res.html())
+        self.app.statut("Résultat copié avec des tableaux : Ctrl+V dans Writer." if forme == "html" else
+                        "Résultat copié en texte (pour des tableaux dans Writer : sudo apt install xclip).")
 
     def enregistrer(self):
         from tkinter import filedialog, messagebox
@@ -2419,12 +2661,14 @@ class Application:
         f = self._onglet(nb, "Données")
         barre = ttk.Frame(f)
         barre.pack(fill="x", padx=8, pady=8)
-        ttk.Button(barre, text="Ouvrir un fichier…", command=self.ouvrir_fichier).pack(side="left", padx=(0, 6))
-        ttk.Button(barre, text="Charger la saisie", command=self.charger_saisie).pack(side="left", padx=6)
-        ttk.Button(barre, text="Effacer la saisie", command=self.effacer_saisie).pack(side="left", padx=6)
-        ttk.Button(barre, text="Exporter en CSV…", command=self.exporter_csv).pack(side="left", padx=6)
-        ttk.Button(barre, text="Générer des données…", command=self.generer_donnees).pack(side="left", padx=6)
-        self._bouton_illustration(barre, "Données").pack(side="left", padx=6)
+        ttk.Button(barre, text="Ouvrir un fichier…", command=self.ouvrir_fichier).pack(side="left", padx=(0, 4))
+        ttk.Button(barre, text="Charger la saisie", command=self.charger_saisie).pack(side="left", padx=4)
+        ttk.Button(barre, text="Effacer la saisie", command=self.effacer_saisie).pack(side="left", padx=4)
+        ttk.Button(barre, text="Reset", command=self.reset_tout).pack(side="left", padx=4)
+        ttk.Button(barre, text="Exporter en CSV…", command=self.exporter_csv).pack(side="left", padx=4)
+        ttk.Button(barre, text="Générer des données…", command=self.generer_donnees).pack(side="left", padx=4)
+        ttk.Button(barre, text="Supprimer des séries…", command=self.supprimer_series).pack(side="left", padx=4)
+        self._bouton_illustration(barre, "Données").pack(side="left", padx=4)
 
         opt = ttk.LabelFrame(f, text="Lecture")
         opt.pack(fill="x", padx=8)
@@ -2647,6 +2891,57 @@ class Application:
         self._maj_choix()
         self.statut("Saisie et données chargées effacées.")
 
+    def reset_tout(self):
+        """Remet l'application à zéro : données, saisie, résultats de tous les onglets, journal et rapport (après confirmation)."""
+        from tkinter import messagebox
+        if not messagebox.askokcancel(
+                TITRE, "Tout effacer ?\n\n"
+                       "• les données et la zone de saisie ;\n"
+                       "• les résultats de tous les onglets ;\n"
+                       "• le journal & le rapport.\n\n"
+                       "Cette action est irréversible.",
+                icon="warning", default="cancel"):
+            return
+        self.etude.donnees = None
+        self.etude.groupe = None
+        self.saisie.delete("1.0", "end")
+        self.arbre.delete(*self.arbre.get_children())
+        self.arbre["columns"] = ()
+        self.resume_var.set("Aucune donnée chargée.")
+        self.journal = []
+        for z in self.zones:
+            z.reinitialiser()
+        self._maj_choix()
+        self.v_rap_titre.set(TITRE_RAPPORT)
+        self.txt_rap.delete("1.0", "end")
+        self.txt_rap.edit_reset()
+        self._maj_journal()
+        self.projet_chemin = None
+        self._titre_fenetre()
+        self._maj_nom_dialogue_generation()
+        self.statut("Effacement : données, résultats, journal et rapport.")
+
+    def supprimer_series(self):
+        from tkinter import messagebox
+        if self.etude.donnees is None:
+            messagebox.showinfo(TITRE, "Aucune donnée chargée.")
+            return
+        DialogueSuppression(self)
+
+    def series_supprimees(self, noms):
+        """Mise à jour de l'affichage après suppression de séries."""
+        if self.etude.donnees is None:
+            self.saisie.delete("1.0", "end")
+            self.arbre.delete(*self.arbre.get_children())
+            self.arbre["columns"] = ()
+            self.resume_var.set("Aucune donnée chargée.")
+            self._maj_choix()
+        else:
+            self._remplir_saisie()
+            self._donnees_chargees("données")
+        self.statut(f"{len(noms)} série(s) supprimée(s) : {', '.join(noms[:5])}{'…' if len(noms) > 5 else ''}. "
+                    + (self.etude.donnees.resume() if self.etude.donnees else "Plus aucune donnée."))
+
     def charger_saisie(self):
         from tkinter import messagebox
         try:
@@ -2689,6 +2984,7 @@ class Application:
         for ligne in d.lignes(500):
             arbre.insert("", "end", values=[("" if v is None else (date_affichee(v) if dt else d.texte_valeur(n, v, 10))) for n, v, dt in zip(d.noms, ligne, dates)])
         self._maj_choix()
+        self._maj_nom_dialogue_generation()
         msg = d.resume()
         if d.avertissements:
             msg += " Attention : " + " ".join(d.avertissements)
@@ -2708,11 +3004,34 @@ class Application:
     # --- Génération de données
     def nom_variable_suivant(self):
         d = self.etude.donnees
-        pris = set(d.noms) if d else set()
         k = 1
-        while f"Serie_{k}" in pris:
+        while d is not None and d.nom_pris(f"Serie_{k}"):
             k += 1
         return f"Serie_{k}"
+
+    def nom_libre(self, base):
+        """Nom de série non utilisé dans les données : le nom demandé, sinon suivi de _2, _3…"""
+        d = self.etude.donnees
+        base = _nom_propre(base) or "Serie"
+        if d is None or not d.nom_pris(base):
+            return base
+        k = 2
+        while d.nom_pris(f"{base}_{k}"):
+            k += 1
+        return f"{base}_{k}"
+
+    def _maj_nom_dialogue_generation(self):
+        """Si la fenêtre de génération est ouverte et que son nom de variable est maintenant pris (fichier importé, par exemple), propose un nom libre."""
+        dlg = self._dlg_gen
+        if dlg is None:
+            return
+        try:
+            if dlg.win.winfo_exists():
+                d = self.etude.donnees
+                if d is not None and not dlg.v_rempl.get() and d.nom_pris(dlg.v_nom.get()):
+                    dlg.v_nom.set(self.nom_libre(dlg.v_nom.get()))
+        except Exception:
+            pass
 
     def generer_donnees(self):
         if self._dlg_gen is not None:
@@ -2724,10 +3043,10 @@ class Application:
                 pass
         self._dlg_gen = DialogueGeneration(self)
 
-    def donnees_generees(self, nom, n):
+    def donnees_generees(self, nom, n, remplacee=False):
         self._remplir_saisie()
         self._donnees_chargees("données générées")
-        self.statut(f"Variable « {nom} » : {n} valeur(s) générée(s). {self.etude.donnees.resume()}")
+        self.statut(f"Variable « {nom} » {'remplacée' if remplacee else 'ajoutée'} : {n} valeur(s) générée(s). {self.etude.donnees.resume()}")
 
     def _remplir_saisie(self):
         """Affiche les données courantes dans la zone de saisie (si elles tiennent raisonnablement dedans)."""
