@@ -1990,6 +1990,16 @@ series_graphique <- function(d, p) {
     return(list(s = s, nom_val = p$valeur, nom_grp = gn))
   }
   cols <- noms_numeriques(d, unlist(p$colonnes))
+  if (!is.null(gn)) {   # séries choisies + colonne de groupes (sans colonne de valeurs) : chaque série est découpée selon les groupes
+    g <- ch_cat(d[[gn]]); niv <- sort(unique(g[!is.na(g)]))
+    if (!length(niv)) stop("La colonne de groupes ne contient aucune valeur exploitable.", call. = FALSE)
+    s <- list()
+    for (nm in cols) for (l in niv) {
+      v <- col_num(d, nm); v <- v[!is.na(g) & g == l]; v <- v[is.finite(v)]
+      s[[if (length(cols) == 1) as.character(l) else paste(nm, l, sep = " — ")]] <- v
+    }
+    return(list(s = s, nom_val = if (length(cols) == 1) cols else "Valeur", nom_grp = gn))
+  }
   s <- lapply(cols, function(nm) sans_na(d[[nm]])); names(s) <- cols
   list(s = s, nom_val = if (length(cols) == 1) cols else "Valeur", nom_grp = NULL)
 }

@@ -1592,7 +1592,7 @@ Dates et groupes :
 • « Analyser par groupe » (en haut de la fenêtre) : choisir une colonne de groupes (texte, nombre ou date par jour, mois ou année), puis éventuellement « Choisir les groupes… » pour ne garder que certains groupes.
   Toutes les analyses des onglets (descriptif, normalité, tests, ANOVA, capabilité, cartes, Gage R&R, khi², Kappa en deux colonnes ou avec colonne de référence) sont alors lancées groupe par groupe : 
   un bloc de résultats, des tableaux et des graphiques par groupe (le nom du groupe est inscrit en haut de chaque graphique).
-  Chaque onglet d'analyse rappelle le groupe actif au-dessus des résultats ; « Changer le groupe… » y ouvre le même choix (réglage commun à tous les onglets).
+  Il suffit de choisir la colonne de groupes : tous les groupes sont alors analysés (« Choisir les groupes… » permet d'en retirer). Le réglage est commun à tous les onglets.
   « — aucun — » ramène à l'analyse de l'ensemble des données. Un groupe où l'analyse est impossible (trop peu de valeurs, par exemple) est signalé et les autres groupes sont traités. 
 
 • Cartes de contrôle : « Ordre des données » classe les points par date (ou par numéro d'ordre) et l'utilise comme étiquette de l'axe ; une colonne de dates est proposée par défaut quand elle existe.
@@ -1688,7 +1688,7 @@ Analyses :
   (limites calculées séparément dans chaque phase).
 
 • Graphiques : histogramme (courbe normale facultative), secteurs, barres, bulles, nuage de points (droite d'ajustement), valeurs individuelles, intervalles, boîtes à moustaches et diagramme de probabilité 
- (normale ou autre loi, avec limites de confiance ponctuelles au niveau 1 − α, comme Minitab ; la droite de Henry de l'onglet Normalité les porte aussi) ; un graphique par groupe avec « Analyser par groupe ».
+ (normale ou autre loi, avec limites de confiance ponctuelles au niveau 1 − α, comme Minitab ; la droite de Henry de l'onglet Normalité les porte aussi) ; un graphique par groupe avec « Analyser par groupe » ; dans cet onglet, choisir des séries et une colonne de groupes (champ « Groupes ») suffit : chaque série est découpée selon les groupes.
 
 • Cartes de contrôle : X-barre/R, X-barre/S et valeurs individuelles/étendues mobiles (I-MR) ; le choix automatique retient I-MR pour des valeurs seules, X-barre/R de 2 à 7 valeurs
   par sous-groupe et X-barre/S à partir de 8. Données : une ligne par sous-groupe (une colonne par valeur) ou une colonne de mesures et une colonne qui désigne le sous-groupe ;
@@ -2131,11 +2131,6 @@ class ZoneResultat:
         ttk.Button(barre, text="Graphiques en plein écran…", command=self.agrandir).pack(side="left", padx=8)
         if ILLUSTRATION_ONGLET.get(nom):
             ttk.Button(barre, text="Illustration…", command=lambda: app.ouvrir_illustration(ILLUSTRATION_ONGLET[nom])).pack(side="left")
-        if nom not in ZONES_SANS_GROUPE:
-            ligne_g = ttk.Frame(self.frame)
-            ligne_g.pack(fill="x", pady=(0, 4))
-            ttk.Button(ligne_g, text="Changer le groupe…", command=app.changer_groupe_dialogue).pack(side="left")
-            ttk.Label(ligne_g, textvariable=app.v_gactif, foreground="#555555", wraplength=1100, justify="left").pack(side="left", padx=8)
         self.pan = ttk.PanedWindow(self.frame, orient="horizontal")
         self.pan.pack(fill="both", expand=True)
         gauche = ttk.Frame(self.pan)
@@ -3711,8 +3706,8 @@ class Application:
             {"id": "type_graphique", "lib": "Graphique", "type": "choix", "opts": self.TYPES_GRAPH},
             {"id": "colonnes", "lib": "Séries", "type": "cols", "si": T(*series), "aide": "une série par colonne (un graphique ou une boîte par série)"},
             {"id": "valeur", "lib": "Valeurs (colonne)", "type": "col", "option": True, "si": T(*series, "secteurs", "barres"),
-             "aide": "séries : avec une colonne de groupes, remplace les séries ; secteurs et barres : valeurs à totaliser"},
-            {"id": "groupe", "lib": "Groupes (colonne)", "type": "col", "cols": "all", "option": True, "si": T(*series, "barres"), "aide": "séries : une boîte ou un intervalle par groupe ; barres : barres côte à côte"},
+             "aide": "facultatif pour les séries (si des séries sont choisies, elles sont utilisées) ; secteurs et barres : valeurs à totaliser"},
+            {"id": "groupe", "lib": "Groupes (colonne)", "type": "col", "cols": "all", "option": True, "si": T(*series, "barres"), "aide": "groupes comparés dans le même graphique (séries : une boîte ou un intervalle par groupe) ; barres : côte à côte"},
             {"id": "categorie", "lib": "Catégories (colonne)", "type": "col", "cols": "all", "si": T("secteurs", "barres")},
             {"id": "fonction", "lib": "Mesure par catégorie", "type": "choix", "opts": [("Effectif (nombre de lignes)", "effectif"), ("Somme des valeurs", "somme"), ("Moyenne des valeurs", "moyenne")], "si": T("secteurs", "barres")},
             {"id": "x", "lib": "Axe X", "type": "col", "si": T("bulles", "nuage")},
@@ -3724,7 +3719,7 @@ class Application:
             {"id": "normale", "lib": "Courbe normale", "type": "case", "defaut": False, "si": T("histogramme")},
             {"id": "loi", "lib": "Loi de référence", "type": "choix", "opts": self.LOIS_ID, "si": T("probabilite")}]
         self.z_graph, _ = self._onglet_decl(nb, "Graphiques", "gr", champs, "graphique",
-                                            aide="Avec « Analyser par groupe » en haut de la fenêtre, un graphique est produit pour chaque groupe.")
+                                            aide="« Groupes (colonne) » compare les groupes dans un même graphique ; « Analyser par groupe » (en haut de la fenêtre) produit un graphique séparé pour chaque groupe.")
 
     ALT3 = [("Différent de", "two.sided"), ("Supérieur à", "greater"), ("Inférieur à", "less")]
 
@@ -4244,7 +4239,7 @@ class Application:
         self.cb_csg = self._combo(c, self.v_csg)
         self.cb_csg.grid(row=5, column=1, sticky="w")
         ttk.Label(c, text="Laisser vide une limite absente. Sans écart-type intra-sous-groupe ni colonne de sous-groupes, seuls Pp et Ppk sont calculés.\n"
-                          "Avec une colonne de sous-groupes : écart-type intra (poolé, corrigé par c4) et inter/intra calculés comme dans Minitab. Pour des observations individuelles : choisir « étendues mobiles ». Un écart-type saisi est prioritaire.").grid(row=6, column=0, columnspan=3, sticky="w", padx=4, pady=3)
+                          "Avec une colonne de sous-groupes : écart-type intra (poolé, corrigé par c4) et inter/intra calculés comme dans Minitab. Pour des observations individuelles : choisir « étendues mobiles ». Un écart-type saisi est prioritaire.\nPour obtenir un calcul séparé pour chaque groupe, choisir la colonne dans « Analyser par groupe » (en haut de la fenêtre).").grid(row=6, column=0, columnspan=3, sticky="w", padx=4, pady=3)
         ttk.Button(c, text="Calculer", command=self.run_cap).grid(row=7, column=1, sticky="w", pady=8)
         self.z_cap = self._nouvelle_zone(f, "Capabilité")
 
