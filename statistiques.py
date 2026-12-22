@@ -1553,7 +1553,8 @@ Données :
 
 • « Reset » remet tout à zéro après confirmation : données, zone de saisie, résultats de tous les onglets, journal des analyses, titre et conclusions du rapport (l'auteur du rapport est conservé).
 • « Supprimer des séries… » ouvre la liste des séries chargées : on en choisit une ou plusieurs, qui sont retirées des données (les résultats déjà calculés restent dans le journal).
-• Générer des données : si le nom de la variable existe déjà (série saisie ou importée), le programme propose un nom libre (Serie_1_2…) avant de générer, sauf si « Remplacer la série du même nom » est cochée : cette série est alors remplacée à sa place, les autres restent ; la comparaison ignore les majuscules.
+• Générer des données : si le nom de la variable existe déjà (série saisie ou importée), le programme propose un nom libre (Serie_1_2…) avant de générer, sauf si « Remplacer la série du même nom » est cochée :
+  cette série est alors remplacée à sa place, les autres restent ; la comparaison ignore les majuscules.
 • « Effacer la saisie » vide la zone de saisie et aussi les données chargées. Un clic droit dans la zone de saisie (et dans la zone « Conclusions et commentaires » de l'onglet Rapport)
   propose Couper, Copier, Coller, Tout sélectionner et Tout effacer.
 
@@ -1573,8 +1574,8 @@ Données :
 • « Générer des données… » crée une variable aléatoire : tirage « aléatoire (random) » entre deux bornes, sans loi particulière, ou loi au choix 
   (normale, uniforme, Poisson, Student, Fisher, khi², binomiale, géométrique, hypergéométrique, exponentielle, gamma, logistique, Weibull, log-normale, bêta), avec les paramètres de la loi,
   le nombre de valeurs, le nom de la variable, le nombre de décimales et, si on le souhaite, une valeur d'initialisation pour retrouver exactement le même tirage. 
-  La variable s'ajoute aux données chargées ; en cochant « Remplacer la série du même nom », seule la série de ce nom est remplacée (les autres séries sont conservées). Le nombre de décimales choisi est toujours affiché (3 décimales : 4,000), 
-  y compris pour les lois à valeurs entières (Poisson, binomiale, géométrique, hypergéométrique) dont les valeurs restent des entiers ; il est conservé à l'export CSV et dans le projet.
+  La variable s'ajoute aux données chargées ; en cochant « Remplacer la série du même nom », seule la série de ce nom est remplacée (les autres séries sont conservées). Le nombre de décimales choisi est toujours affiché
+  (3 décimales : 4,000), y compris pour les lois à valeurs entières (Poisson, binomiale, géométrique, hypergéométrique) dont les valeurs restent des entiers ; il est conservé à l'export CSV et dans le projet.
 
 
 Organisation : les onglets sont regroupés (Description, Tests, Modélisation, Qualité, Graphiques) ; l'onglet Illustrations affiche les images de référence (PNG) du dossier « illustrations », 
@@ -1688,7 +1689,8 @@ Analyses :
   (limites calculées séparément dans chaque phase).
 
 • Graphiques : histogramme (courbe normale facultative), secteurs, barres, bulles, nuage de points (droite d'ajustement), valeurs individuelles, intervalles, boîtes à moustaches et diagramme de probabilité 
- (normale ou autre loi, avec limites de confiance ponctuelles au niveau 1 − α, comme Minitab ; la droite de Henry de l'onglet Normalité les porte aussi) ; un graphique par groupe avec « Analyser par groupe » ; dans cet onglet, choisir des séries et une colonne de groupes (champ « Groupes ») suffit : chaque série est découpée selon les groupes.
+  (normale ou autre loi, avec limites de confiance ponctuelles au niveau 1 − α, comme Minitab ; la droite de Henry de l'onglet Normalité les porte aussi) ; un graphique par groupe avec « Analyser par groupe » ;
+  dans cet onglet, choisir des séries et une colonne de groupes (champ « Groupes ») suffit : chaque série est découpée selon les groupes.
 
 • Cartes de contrôle : X-barre/R, X-barre/S et valeurs individuelles/étendues mobiles (I-MR) ; le choix automatique retient I-MR pour des valeurs seules, X-barre/R de 2 à 7 valeurs
   par sous-groupe et X-barre/S à partir de 8. Données : une ligne par sous-groupe (une colonne par valeur) ou une colonne de mesures et une colonne qui désigne le sous-groupe ;
