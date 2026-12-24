@@ -25,7 +25,7 @@
 #  Lancement   : python3 statistiques.py
 #  Le bot Telegram importe ce module : tkinter n'est chargé que pour l'interface.
 #  Auteur  : Jean-François BRUNET – JFBConseils – Novembre 2026
-#  Version : 0.10
+#  Version Année_MoisIndice : 2026_12A
 #  Rev.    : Décembre 2026 (protocole de validation) ; 
 # =============================================================================
 
@@ -4803,7 +4803,7 @@ class EcranAccueil:
                 self.photo = None
         tk.Label(cadre, text=TITRE, bg="white", fg="#1f4e8c", font=("TkDefaultFont", 20, "bold")).pack(padx=30, pady=(8 if self.photo else 30, 2))
         tk.Label(cadre, text="JFBConseils — Statistiques", bg="white", fg="#555555").pack()
-        tk.Label(cadre, text="Chargement…", bg="white", fg="#888888").pack(pady=(10, 22))
+        tk.Label(cadre, text="vers. 2026_12A…", bg="white", fg="#888888").pack(pady=(10, 22))   # version du programme
         self.win.update_idletasks()
         w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
         x = (self.win.winfo_screenwidth() - w) // 2
